@@ -809,6 +809,10 @@ template<typename T> void BinaryParser::GetArray(T arr[], size_t& length) THROWS
 		lastIndex = seenParameter->intValue - 1;
 		break;
 
+	case DataType::Null:
+		// The parameter letter was given without a value. Returning an empty array would make the caller act as if the parameter were absent
+		throw ConstructParseException("expected number after '%c'", seenParameter->letter);
+
 	default:
 		length = 0;
 		return;
