@@ -1063,12 +1063,15 @@ void GCodes::EmergencyStop() noexcept
 bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept
 {
 	// Pausing because of a command in the file itself
+	MovementState& ms = GetMovementState(gb);
+#if SUPPORT_ASYNC_MOVES
+	const AxesBitmap axesOwned = ms.GetAxesAndExtrudersOwned();							// waiting for standstill releases them
+#endif
 	if (!LockCurrentMovementSystemAndWaitForStandstill(gb))
 	{
 		return false;
 	}
 
-	MovementState& ms = GetMovementState(gb);
 #if SUPPORT_ASYNC_MOVES
 	if (gb.ExecutingAll())
 	{
@@ -1078,6 +1081,14 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 
 	ms.pausedInMacro = false;
 	ms.SavePosition(PauseRestorePointNumber, numVisibleAxes, gb.LatestMachineState().feedRate, gb.GetJobFilePosition());
+#if SUPPORT_ASYNC_MOVES
+	// Only this motion system has a restore point for this pause, so resuming must not go by what the others owned at an earlier one
+	for (MovementState& otherMs : moveStates)
+	{
+		otherMs.GetPauseRestorePoint().axesAndExtrudersOwned.Clear();
+	}
+	ms.GetPauseRestorePoint().axesAndExtrudersOwned = axesOwned;
+#endif
 
 #if SUPPORT_LASER
 	if (machineType == MachineType::laser)
@@ -1216,7 +1227,7 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_SBC_INTERFACE
 		if (reprap.UsingSbcInterface())
 		{
-			fgb.Init();															// clear the next move
+			fgb.RestartFrom(ms.GetPauseRestorePoint().filePos);					// clear the next move
 			UnlockAll(fgb);														// release any locks it had
 		}
 		else
@@ -1255,6 +1266,9 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 
 		ms.GetPauseRestorePoint().toolNumber = ms.GetCurrentToolNumber();
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
+#if SUPPORT_ASYNC_MOVES
+		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// the axes are released at standstill, so resuming needs this to know which motion system restores which axis
+#endif
 
 #if HAS_SBC_INTERFACE
 		// Capture the per-MS pause offset before the noFilePosition normalization below so the SBC sees
@@ -3919,6 +3933,10 @@ void GCodes::StartPrinting(bool fromStart) noexcept
 		FileGCode()->ExecuteAll();											// execute commands for all movement systems initially
 #endif
 	}
+
+#if HAS_SBC_INTERFACE
+	FileGCode()->SetSbcJobFilePosition(moveStates[0].fileOffsetToPrint);	// else a pause before the first command arrives reports a position in the previous job
+#endif
 
 #if HAS_MASS_STORAGE
 # if HAS_SBC_INTERFACE

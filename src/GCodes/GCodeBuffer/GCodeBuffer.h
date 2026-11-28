@@ -312,6 +312,9 @@ public:
 	bool IsCancelWaitRequested() noexcept;
 
 	void RestartFrom(FilePosition pos) noexcept;
+#if HAS_SBC_INTERFACE
+	void SetSbcJobFilePosition(FilePosition pos) noexcept;					// Set the file position that a pause reports until the SBC sends the next command
+#endif
 	void SetModalGCommand(int num) noexcept;
 
 #if HAS_MASS_STORAGE || HAS_EMBEDDED_FILES

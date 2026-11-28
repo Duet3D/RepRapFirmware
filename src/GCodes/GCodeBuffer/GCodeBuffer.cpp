@@ -424,6 +424,9 @@ void GCodeBuffer::ForkFrom(const GCodeBuffer& other) noexcept
 		GetFileInput()->Reset(machineState->fileState);
 		stringParser.StartNewFile();
 	}
+# if HAS_SBC_INTERFACE
+	SetSbcJobFilePosition(noFilePosition);			// we have no position in this job until the SBC sends our first command
+# endif
 }
 
 // Determine whether this input channel is at a strictly later point than the other one
@@ -1500,8 +1503,24 @@ void GCodeBuffer::RestartFrom(FilePosition pos) noexcept
 		machineState->fileState.Seek(pos);				// replay the abandoned instructions when we resume
 	}
 #endif
+#if HAS_SBC_INTERFACE
+	SetSbcJobFilePosition(pos);						// the SBC replays the abandoned instructions, so a pause before the first of them arrives must report this position again
+#endif
 	Init();											// clear the next move
 }
+
+#if HAS_SBC_INTERFACE
+
+// The binary parser keeps the file position of the last command it received, which is wrong once the SBC is going to send commands from somewhere else
+void GCodeBuffer::SetSbcJobFilePosition(FilePosition pos) noexcept
+{
+	if (IsBinary())
+	{
+		binaryParser.SetFilePosition(pos);
+	}
+}
+
+#endif
 
 // Binary (SBC) commands arrive already fully resolved, so there is no modal state to restore for them
 void GCodeBuffer::SetModalGCommand(int num) noexcept

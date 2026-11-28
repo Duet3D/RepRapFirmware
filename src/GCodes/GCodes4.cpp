@@ -621,10 +621,25 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			for (MovementState& tempMs : moveStates)
 			{
 				SetMoveBufferDefaults(tempMs);
+
+				// Axes are released at standstill, so go by what each motion system owned when the print was paused.
+				// The restore point of a motion system holds stale coordinates for the axes that another one owned
+				const AxesBitmap axesOwnedAtPause = tempMs.GetPauseRestorePoint().axesAndExtrudersOwned;
+				AxesBitmap axesOwnedByOthersAtPause;
+				for (const MovementState& otherMs : moveStates)
+				{
+					if (&otherMs != &tempMs)
+					{
+						axesOwnedByOthersAtPause |= otherMs.GetPauseRestorePoint().axesAndExtrudersOwned;
+					}
+				}
+
 				for (size_t axis = 0; axis < numVisibleAxes; ++axis)
 				{
-					// We may restore this axis if either this motion system owns it or this is motion system 0 and the axis is free
-					if (   (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis)))
+					// We may restore this axis if this motion system owned it when we paused, or no other one did and either this motion system owns it now or this is motion system 0 and the axis is free
+					if (   (   axesOwnedAtPause.IsBitSet(axis)
+							|| (!axesOwnedByOthersAtPause.IsBitSet(axis) && (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis))))
+						   )
 						&& tempMs.currentUserPosition[axis] != tempMs.GetPauseRestorePoint().moveCoords[axis]
 					   )
 					{
