@@ -3686,9 +3686,10 @@ void Platform::SetBoardType() noexcept
 	SetPinMode(DIRECTION_PINS[1], INPUT_PULLUP, false);
 	SetPinMode(DIRECTION_PINS[2], INPUT_PULLUP, false);
 	delayMicroseconds(20);									// give the pullup resistor time to work
-	board = (digitalRead(DIRECTION_PINS[1]))
-				? ((digitalRead(DIRECTION_PINS[2])) ? BoardType::Duet3Mini_WiFi : BoardType::Duet3Mini_WiFi_ESP32)
-					: BoardType::Duet3Mini_Ethernet;
+	const bool d1 = digitalRead(DIRECTION_PINS[1]);
+	const bool d2 = digitalRead(DIRECTION_PINS[2]);
+	board = (d1) ? ((d2) ? BoardType::Duet3Mini_WiFi : BoardType::Duet3Mini_WiFi_ESP32)
+				 : ((d2) ? BoardType::Duet3Mini_Ethernet : BoardType::Duet3Mini_Ethernet_104);
 #elif defined(DUET3_MB6HC)
 	board = GetMB6HCBoardType();
 	if (board >= BoardType::Duet3_6HC_v102)
@@ -3760,8 +3761,9 @@ const char *_ecv_array Platform::GetElectronicsString() const noexcept
 #if defined(DUET3MINI_V04)
 	case BoardType::Duet3Mini_Unknown:		return "Duet 3 " BOARD_SHORT_NAME " unknown variant";
 	case BoardType::Duet3Mini_WiFi:			return "Duet 3 " BOARD_SHORT_NAME " WiFi 1.02 or earlier";
-	case BoardType::Duet3Mini_Ethernet:		return "Duet 3 " BOARD_SHORT_NAME " Ethernet";
+	case BoardType::Duet3Mini_Ethernet:		return "Duet 3 " BOARD_SHORT_NAME " Ethernet 1.03 or earlier";
 	case BoardType::Duet3Mini_WiFi_ESP32:	return "Duet 3 " BOARD_SHORT_NAME " WiFi 1.04 or later";
+	case BoardType::Duet3Mini_Ethernet_104:	return "Duet 3 " BOARD_SHORT_NAME " Ethernet 1.04 or later";
 #elif defined(DUET3_MB6HC)
 	case BoardType::Duet3_6HC_v06_100:		return "Duet 3 " BOARD_SHORT_NAME " v1.0 or earlier";
 	case BoardType::Duet3_6HC_v101:			return "Duet 3 " BOARD_SHORT_NAME " v1.01";
@@ -3807,6 +3809,7 @@ const char *_ecv_array Platform::GetBoardString() const noexcept
 	case BoardType::Duet3Mini_WiFi:			return "duet5lcwifi";
 	case BoardType::Duet3Mini_WiFi_ESP32:	return "duet5lcwifi32";
 	case BoardType::Duet3Mini_Ethernet:		return "duet5lcethernet";
+	case BoardType::Duet3Mini_Ethernet_104:	return "duet5lceth104";
 #elif defined(DUET3_MB6HC)
 	case BoardType::Duet3_6HC_v06_100:		return "duet3mb6hc100";
 	case BoardType::Duet3_6HC_v101:			return "duet3mb6hc101";

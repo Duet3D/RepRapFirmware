@@ -113,8 +113,9 @@ enum class BoardType : uint8_t
 #if defined(DUET3MINI_V04)			// we use the same values for both v0.2 and v0.4
 	Duet3Mini_Unknown,
 	Duet3Mini_WiFi,					// Duet Mini WiFi with ESP8266 module
-	Duet3Mini_Ethernet,
-	Duet3Mini_WiFi_ESP32,			// Duet Mini WiFi with ESP32 module
+	Duet3Mini_Ethernet,				// Duet Mini Ethernet 1.03 or earlier
+	Duet3Mini_WiFi_ESP32,			// Duet Mini WiFi with ESP32 module (1.04 or later)
+	Duet3Mini_Ethernet_104,			// Duet Mini Ethernet 1.04 or later
 #elif defined(DUET3_MB6HC)
 	Duet3_6HC_v06_100 = 1,
 	Duet3_6HC_v101 = 2,
