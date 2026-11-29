@@ -63,7 +63,7 @@ constexpr ObjectModelTableEntry MovementState::objectModelTable[] =
 	// 0. motionSystems[] members
 	{ "currentMove",			OBJECT_MODEL_FUNC(self, 1),																	ObjectModelEntryFlags::liveNotPanelDue },
 	{ "currentObject",			OBJECT_MODEL_FUNC_IF(reprap.GetPrintMonitor().IsPrinting(), (int32_t)self->currentObjectNumber),										ObjectModelEntryFlags::none },
-	{ "currentTool",			OBJECT_MODEL_FUNC((int32_t)self->GetCurrentToolNumber()),									ObjectModelEntryFlags::live },
+	{ "currentTool",			OBJECT_MODEL_FUNC((int32_t)self->GetCurrentToolNumber()),									ObjectModelEntryFlags::liveNotPanelDue },
 	{ "nextTool",				OBJECT_MODEL_FUNC((int32_t)self->newToolNumber),											ObjectModelEntryFlags::none },
 	{ "previousTool",			OBJECT_MODEL_FUNC((int32_t)self->previousToolNumber),										ObjectModelEntryFlags::none },
 	{ "printingAcceleration",	OBJECT_MODEL_FUNC(InverseConvertAcceleration(self->raw.maxPrintingAcceleration), 1),		ObjectModelEntryFlags::none },
@@ -74,7 +74,7 @@ constexpr ObjectModelTableEntry MovementState::objectModelTable[] =
 	{ "speedFactor",			OBJECT_MODEL_FUNC(self->speedFactor, 2),													ObjectModelEntryFlags::none },
 	{ "travelAcceleration",		OBJECT_MODEL_FUNC(InverseConvertAcceleration(self->raw.maxTravelAcceleration), 1),			ObjectModelEntryFlags::none },
 	{ "userPosition",			OBJECT_MODEL_FUNC_ARRAY(0),																	ObjectModelEntryFlags::live },
-	{ "virtualEPos",			OBJECT_MODEL_FUNC(self->latestVirtualExtruderPosition, 5),									ObjectModelEntryFlags::live },
+	{ "virtualEPos",			OBJECT_MODEL_FUNC(self->latestVirtualExtruderPosition, 5),									ObjectModelEntryFlags::liveNotPanelDue },
 	{ "workplaceNumber",		OBJECT_MODEL_FUNC((int32_t)self->currentCoordinateSystem),									ObjectModelEntryFlags::none },
 
 	// 1. currentMove members

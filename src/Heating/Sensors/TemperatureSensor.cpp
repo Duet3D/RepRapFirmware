@@ -21,7 +21,7 @@ constexpr ObjectModelTableEntry TemperatureSensor::objectModelTable[] =
 {
 	// Within each group, these entries must be in alphabetical order
 	// 0. TemperatureSensor members
-	{ "lastReading",	OBJECT_MODEL_FUNC(self->lastTemperature, 2), 						ObjectModelEntryFlags::live },
+	{ "lastReading",	OBJECT_MODEL_FUNC(self->lastTemperature, 2), 						ObjectModelEntryFlags::liveNotPanelDue },
 	{ "name",			OBJECT_MODEL_FUNC(self->sensorName), 								ObjectModelEntryFlags::none },
 	{ "offsetAdj",		OBJECT_MODEL_FUNC(self->offsetAdjustment, 1), 						ObjectModelEntryFlags::none },
 	{ "slopeAdj",		OBJECT_MODEL_FUNC(self->slopeAdjustment, 3), 						ObjectModelEntryFlags::none },
