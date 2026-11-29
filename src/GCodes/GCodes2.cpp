@@ -1284,7 +1284,8 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				}
 				else if (gb.IsFileChannel())
 				{
-					if (!DoSynchronousPause(gb, PrintPausedReason::user, GCodeState::pausing1))
+					// This must be reported like M226, else the SBC goes back to the file position of this command and sends it again
+					if (!DoSynchronousPause(gb, PrintPausedReason::gcode, GCodeState::pausing1))
 					{
 						return false;
 					}

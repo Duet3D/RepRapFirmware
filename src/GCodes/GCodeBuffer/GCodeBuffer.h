@@ -302,6 +302,9 @@ public:
 	bool IsCancelWaitRequested() noexcept;
 
 	void RestartFrom(FilePosition pos) noexcept;
+#if HAS_SBC_INTERFACE
+	void SetSbcJobFilePosition(FilePosition pos) noexcept;					// Set the file position that a pause reports until the SBC sends the next command
+#endif
 
 #if HAS_MASS_STORAGE || HAS_EMBEDDED_FILES
 	FileGCodeInput *_ecv_null GetFileInput() const noexcept { return fileInput; }
