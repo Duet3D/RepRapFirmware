@@ -958,7 +958,8 @@ extern "C" [[noreturn]] void CanClockLoop(void *) noexcept
 			for (size_t bus = 0; bus < NUM_CAN_PORTS; bus++)
 			{
 				CanDevice *_ecv_null const dev = canDevices[bus];
-				if (dev != nullptr && IsBusActive(bus))
+				// Time sync goes out on every CAN-FD bus even if no board has been heard there, because a bootloader stays silent until it has seen time sync
+				if (dev != nullptr && canBusModes[bus] == CanBusMode::rrfCanFD)
 				{
 					SendTimeSync(bus, dev, buf);
 				}
@@ -978,7 +979,7 @@ extern "C" [[noreturn]] void CanClockLoop(void *) noexcept
 		for (size_t bus = 0; bus < NUM_CAN_PORTS; bus++)
 		{
 			CanDevice *_ecv_null const dev = canDevices[bus];
-			if (dev != nullptr && IsBusActive(bus))
+			if (dev != nullptr && canBusModes[bus] == CanBusMode::rrfCanFD)
 			{
 				CheckTimeSyncSent(bus, dev);
 			}
