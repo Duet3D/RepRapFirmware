@@ -92,10 +92,27 @@ const char *_ecv_array GCodeBuffer::GetStateText() const noexcept
 
 	switch (bufferState)
 	{
-	case GCodeBufferState::parseNotStarted:		return (buffer != nullptr) ? "idle" : "unused";
+	case GCodeBufferState::parseNotStarted:		return IsUnused() ? "unused" : "idle";
 	case GCodeBufferState::ready:				return "executing";
 	case GCodeBufferState::executing:			return "waiting";
 	default:									return "reading";
+	}
+}
+
+bool GCodeBuffer::IsUnused() const noexcept
+{
+	return buffer == nullptr && bufferState == GCodeBufferState::parseNotStarted && !machineState->waitingForAcknowledgement;
+}
+
+void GCodeBuffer::ReportAsJson(OutputBuffer *buf, ObjectExplorationContext& context, const ObjectModelClassDescriptor *_ecv_null classDescriptor, uint8_t tableNumber, const char *_ecv_array filter) const THROWS(GCodeException)
+{
+	if (*filter == 0 && !context.ShouldIncludeNonLive() && IsUnused())
+	{
+		buf->cat("{}");
+	}
+	else
+	{
+		ObjectModel::ReportAsJson(buf, context, classDescriptor, tableNumber, filter);
 	}
 }
 

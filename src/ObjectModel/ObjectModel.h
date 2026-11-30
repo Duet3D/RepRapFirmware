@@ -254,6 +254,7 @@ public:
 	bool ShouldIncludeNulls() const noexcept { return includeNulls; }
 	bool ShouldIncludeImportant() const noexcept { return includeImportant; }
 	bool ShouldTruncateArrays() const noexcept { return includeNonLive; }
+	bool ShouldIncludeNonLive() const noexcept { return includeNonLive; }
 	bool ForPanelDue() const noexcept { return ((uint8_t)excludedFlags & (uint8_t)ObjectModelEntryFlags::notPanelDue) != 0; }
 	uint64_t GetStartMillis() const { return startMillis; }
 	size_t GetInitialBufferOffset() const noexcept { return initialBufOffset; }
