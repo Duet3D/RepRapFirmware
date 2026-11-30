@@ -32,7 +32,7 @@ constexpr ObjectModelTableEntry RotatingMagnetFilamentMonitor::objectModelTable[
 {
 	// Within each group, these entries must be in alphabetical order
 	// 0. RotatingMagnetFilamentMonitor members
-	{ "agc",				OBJECT_MODEL_FUNC_IF(self->haveAgc, (int32_t)self->agc),												ObjectModelEntryFlags::live },
+	{ "agc",				OBJECT_MODEL_FUNC_IF(self->haveAgc, (int32_t)self->agc),												ObjectModelEntryFlags::liveNotPanelDue },
 	{ "calibrated", 		OBJECT_MODEL_FUNC_IF(self->HaveCalibrationData(), self, 1), 											ObjectModelEntryFlags::liveNotPanelDue },
 	{ "configured", 		OBJECT_MODEL_FUNC(self, 2), 																			ObjectModelEntryFlags::none },
 #ifdef DUET3_ATE

@@ -96,10 +96,10 @@ constexpr ObjectModelTableEntry ZProbe::objectModelTable[] =
 	{ "isCalibrated",				OBJECT_MODEL_FUNC_IF(self->IsScanning(), self->isCalibrated), 								ObjectModelEntryFlags::none },
 #endif
 	{ "lastStopHeight",				OBJECT_MODEL_FUNC(self->lastStopHeight, 3), 												ObjectModelEntryFlags::none },
-	{ "loadCell",					OBJECT_MODEL_FUNC_IF(self->IsLoadCell() && self->gramsPerCount != 0.0, self, 1),			ObjectModelEntryFlags::live },
+	{ "loadCell",					OBJECT_MODEL_FUNC_IF(self->IsLoadCell() && self->gramsPerCount != 0.0, self, 1),			ObjectModelEntryFlags::liveNotPanelDue },
 	{ "maxProbeCount",				OBJECT_MODEL_FUNC((int32_t)self->misc.parts.maxTaps), 										ObjectModelEntryFlags::none },
 #if SUPPORT_SCANNING_PROBES
-	{ "measuredHeight",				OBJECT_MODEL_FUNC_IF(self->IsScanning() && self->isCalibrated, self->GetLatestHeight()),	ObjectModelEntryFlags::live },
+	{ "measuredHeight",				OBJECT_MODEL_FUNC_IF(self->IsScanning() && self->isCalibrated, self->GetLatestHeight()),	ObjectModelEntryFlags::liveNotPanelDue },
 #endif
 	{ "offsets",					OBJECT_MODEL_FUNC_ARRAY(0), 																ObjectModelEntryFlags::none },
 	{ "recoveryTime",				OBJECT_MODEL_FUNC(self->recoveryTime, 1), 													ObjectModelEntryFlags::none },
@@ -119,7 +119,7 @@ constexpr ObjectModelTableEntry ZProbe::objectModelTable[] =
 	{ "value",						OBJECT_MODEL_FUNC_ARRAY(3), 																ObjectModelEntryFlags::live },
 
 	// 1. probe.loadCell members
-	{ "force",						OBJECT_MODEL_FUNC((float)self->GetReading() * self->gramsPerCount, 1),						ObjectModelEntryFlags::live },
+	{ "force",						OBJECT_MODEL_FUNC((float)self->GetReading() * self->gramsPerCount, 1),						ObjectModelEntryFlags::liveNotPanelDue },
 	{ "gramsPerCount",				OBJECT_MODEL_FUNC(self->gramsPerCount, 5), 													ObjectModelEntryFlags::none },
 	{ "preload",					OBJECT_MODEL_FUNC((float)self->tareBaseline * self->gramsPerCount, 1),						ObjectModelEntryFlags::none },
 	{ "preloadWindow",				OBJECT_MODEL_FUNC_ARRAY(5), 																ObjectModelEntryFlags::none },

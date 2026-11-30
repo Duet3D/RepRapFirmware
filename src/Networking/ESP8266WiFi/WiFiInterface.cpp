@@ -297,7 +297,7 @@ constexpr ObjectModelTableEntry WiFiInterface::objectModelTable[] =
 	{ "firmwareVersion",	OBJECT_MODEL_FUNC(self->wiFiServerVersion.c_str()),											ObjectModelEntryFlags::none },
 	{ "gateway",			OBJECT_MODEL_FUNC(self->gateway),															ObjectModelEntryFlags::none },
 	{ "mac",				OBJECT_MODEL_FUNC_IF(self->GetState() == NetworkState::active, self->macAddress),			ObjectModelEntryFlags::none },
-	{ "rssi",				OBJECT_MODEL_FUNC_IF(self->GetState() == NetworkState::active, (int32_t)self->rssi),		ObjectModelEntryFlags::live },
+	{ "rssi",				OBJECT_MODEL_FUNC_IF(self->GetState() == NetworkState::active, (int32_t)self->rssi),		ObjectModelEntryFlags::liveNotPanelDue },
 	{ "ssid",				OBJECT_MODEL_FUNC_IF(self->GetState() == NetworkState::active, self->actualSsid.c_str()),	ObjectModelEntryFlags::none },
 	{ "state",				OBJECT_MODEL_FUNC(self->GetStateName()),													ObjectModelEntryFlags::none },
 	{ "subnet",				OBJECT_MODEL_FUNC(self->netmask),															ObjectModelEntryFlags::none },

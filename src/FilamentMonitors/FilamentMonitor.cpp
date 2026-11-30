@@ -51,8 +51,8 @@ constexpr ObjectModelTableEntry FilamentMonitor::objectModelTable[] =
 	// Within each group, these entries must be in alphabetical order
 	{ "enableMode",			OBJECT_MODEL_FUNC((int32_t)self->GetEnableMode()),		ObjectModelEntryFlags::none },
 	{ "enabled",			OBJECT_MODEL_FUNC(self->GetEnableMode() != 0),		 	ObjectModelEntryFlags::obsolete },
-	{ "filamentPresent",	OBJECT_MODEL_FUNC_IF(self->FilamentPresenceKnown(), self->IsFilamentPresent()),	ObjectModelEntryFlags::live },
-	{ "status",				OBJECT_MODEL_FUNC(self->GetStatusText()),				ObjectModelEntryFlags::live },
+	{ "filamentPresent",	OBJECT_MODEL_FUNC_IF(self->FilamentPresenceKnown(), self->IsFilamentPresent()),	ObjectModelEntryFlags::liveNotPanelDue },
+	{ "status",				OBJECT_MODEL_FUNC(self->GetStatusText()),				ObjectModelEntryFlags::liveNotPanelDue },
 	{ "type",				OBJECT_MODEL_FUNC(self->GetTypeText()), 				ObjectModelEntryFlags::none },
 };
 
