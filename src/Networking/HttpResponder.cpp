@@ -789,11 +789,16 @@ bool HttpResponder::Authenticate(bool withSessionKey, HttpSessionKey &sessionKey
 		}
 		else
 		{
+			// Don't register a second IP-based HTTP session. Look for it by IP alone, because the request may carry a stale session key
 			sessionKey = NoSessionKey;
-			if (CheckAuthenticated())
+			const IPAddress remoteIP = GetRemoteIP();
+			for (size_t i = 0; i < numSessions; i++)
 			{
-				// Don't register a second IP-based HTTP session
-				return true;
+				if (sessions[i].ip == remoteIP && sessions[i].key == NoSessionKey)
+				{
+					sessions[i].lastQueryTime = millis();
+					return true;
+				}
 			}
 		}
 		sessions[numSessions].key = sessionKey;
