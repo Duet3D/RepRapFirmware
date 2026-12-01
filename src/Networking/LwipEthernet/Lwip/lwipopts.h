@@ -174,8 +174,13 @@ extern void *lwipRamHeap;
  * MEMP_NUM_UDP_PCB: the number of UDP protocol control blocks. One
  * per active UDP "connection".
  * (requires the LWIP_UDP option)
+ * DHCP, mDNS and NetBIOS hold one each for good; the SAME70 boards need a fourth for multicast discovery
  */
+#if defined(__SAME70Q20B__) || defined(__SAME70Q21B__) || defined(__SAMV71Q20B__) || defined(__SAMV71Q21B__)
+#define MEMP_NUM_UDP_PCB                4
+#else
 #define MEMP_NUM_UDP_PCB                3
+#endif
 
 /**
  * MEMP_NUM_TCP_PCB: the number of simultaneously active TCP connections.

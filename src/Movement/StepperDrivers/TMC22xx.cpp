@@ -73,6 +73,7 @@ constexpr uint32_t DefaultMicrosteppingShift = 4;			// x16 microstepping
 constexpr bool DefaultInterpolation = true;					// interpolation enabled
 constexpr uint32_t DefaultTpwmthrsReg = 2000;				// low values (high changeover speed) give horrible jerk at the changeover from stealthChop to spreadCycle
 constexpr uint32_t LowestTmcClockSpeed = 11500000;			// the lowest speed at which the TMC driver is clocked internally
+constexpr uint32_t SpecialReadTimeoutMillis = 1000;			// a register read the driver does not answer is given up after this, e.g. without VIN
 constexpr uint32_t NominalTmcClockSpeed = 12000000;			// the nominal speed at which the TMC driver is clocked internally
 constexpr uint32_t HighestTmcClockSpeed = 12600000;			// the highest speed at which the TMC driver is clocked internally
 
@@ -800,6 +801,7 @@ private:
 #endif
 	volatile uint8_t specialReadRegisterNumber;				// the special register number we are reading
 	uint8_t specialReadRequestedNumber;						// the special register number that was last requested
+	uint32_t specialReadRequestTime;						// when the last special register read was requested
 	volatile uint8_t specialWriteRegisterNumber;			// the special register number we are writing
 	bool enabled;											// true if driver is enabled
 #if SUPPORT_TMC2240 && (SUPPORT_TMC2208 || SUPPORT_TMC2209)
@@ -1427,7 +1429,15 @@ GCodeResult TmcDriverState::GetAnyRegister(const StringRef& reply, uint8_t regNu
 	if (specialReadRegisterNumber == 0xFF)
 	{
 		specialReadRequestedNumber = regNum;
+		specialReadRequestTime = millis();
 		specialReadRegisterNumber = regNum;
+	}
+	else if (millis() - specialReadRequestTime >= SpecialReadTimeoutMillis)
+	{
+		// A value that still arrives is discarded by the check above, because it no longer matches the next request
+		specialReadRegisterNumber = 0xFF;
+		reply.copy("Failed to read register");
+		return GCodeResult::error;
 	}
 	return GCodeResult::notFinished;
 }

@@ -67,6 +67,7 @@ constexpr float MinimumOpenLoadMotorCurrent = 500;			// minimum current in mA fo
 constexpr uint32_t DefaultMicrosteppingShift = 4;			// x16 microstepping
 constexpr bool DefaultInterpolation = true;					// interpolation enabled
 constexpr uint32_t DefaultTpwmthrsReg = 2000;				// low values (high changeover speed) give horrible jerk at the changeover from stealthChop to spreadCycle
+constexpr uint32_t SpecialReadTimeoutMillis = 1000;			// a register read the driver does not answer is given up after this, e.g. without VIN
 constexpr int DefaultStallDetectThreshold = 1;
 constexpr bool DefaultStallDetectFiltered = false;
 constexpr unsigned int DefaultMinimumStepsPerSecond = 200;	// for stall detection: 1 rev per second assuming 1.8deg/step, as per the TMC5160 datasheet
@@ -584,6 +585,7 @@ private:
 	uint8_t previousRegIndexRequested;						// the register we asked to read in the previous transaction, or 0xFF
 	volatile uint8_t specialReadRegisterNumber;
 	uint8_t specialReadRequestedNumber;			// the special register number that was last requested
+	uint32_t specialReadRequestTime;			// when the last special register read was requested
 	volatile uint8_t specialWriteRegisterNumber;
 	bool enabled;											// true if driver is enabled
 
@@ -887,7 +889,15 @@ GCodeResult TmcDriverState::GetAnyRegister(const StringRef& reply, uint8_t regNu
 	if (specialReadRegisterNumber == 0xFF)		// this value indicates that we are read to accept a read register request
 	{
 		specialReadRequestedNumber = regNum;
+		specialReadRequestTime = millis();
 		specialReadRegisterNumber = regNum;
+	}
+	else if (millis() - specialReadRequestTime >= SpecialReadTimeoutMillis)
+	{
+		// A value that still arrives is discarded by the check above, because it no longer matches the next request
+		specialReadRegisterNumber = 0xFF;
+		reply.copy("Failed to read register");
+		return GCodeResult::error;
 	}
 	return GCodeResult::notFinished;			// else a read is already in progress
 }
