@@ -169,6 +169,7 @@ TypeCode ArrayHandle::GetElementType(size_t index) const noexcept
 }
 
 // Decrease the reference count for the array referred to and delete it if it reaches zero
+// This is safe to call with the caller owning a read lock or write lock or no lock on the heap
 void ArrayHandle::Delete() noexcept
 {
 	if (slotPtr != nullptr)
@@ -178,9 +179,7 @@ void ArrayHandle::Delete() noexcept
 		// Other tasks may release their references at the same time under their own read locks, so give up ours atomically unless it is the last one.
 		// We can't take a write lock instead, because this is also called while the task holds a read lock
 		unsigned int count = slotPtr->refCount.load();
-		while (count != 1 && !slotPtr->refCount.compare_exchange_weak(count, count - 1))
-		{
-		}
+		while (count != 1 && !slotPtr->refCount.compare_exchange_weak(count, count - 1)) { }
 
 		if (count == 1)
 		{
