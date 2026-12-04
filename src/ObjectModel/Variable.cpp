@@ -13,7 +13,15 @@
 Variable::Variable(const char *_ecv_array str, size_t strLen, ExpressionValue& pVal, int16_t pScope) THROWS(GCodeException)
 	: name(str, strLen), val(), scope(pScope)
 {
-	Assign(pVal);				// this may throw
+	try
+	{
+		Assign(pVal);					// this may throw
+	} catch (const GCodeException&)
+	{
+		name.Delete();
+		val.Release();
+		throw;
+	}
 }
 
 Variable::~Variable()
@@ -57,7 +65,7 @@ void Variable::Assign(ExpressionValue& ev) THROWS(GCodeException)
 	{
 	case TypeCode::ObjectModelArray:
 		{
-			// Copy the object model array value to the heap
+			// If the array elements have primitive types, copy the array to the heap
 			const ObjectModelArrayTableEntry *const entry = ev.omVal->FindObjectModelArrayEntry(ev.param & 0xFF);
 			if (entry == nullptr)
 			{
