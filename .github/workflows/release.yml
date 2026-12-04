@@ -25,27 +25,27 @@ jobs:
           cd assets
           rm -f Duet2CombinedFirmware.bin DuetMaestroFirmware.bin Duet*_SD*.bin Duet3_CAN*.bin DuetWiFi*.bin
 
+      # The host key is pinned, so a changed key fails the upload instead of being trusted
+      - name: Set up SSH
+        env:
+          KEY: ${{ secrets.PKG_DEPLOY_KEY }}
+        run: |
+          install -d -m 700 ~/.ssh
+          (umask 077 && printf '%s\n' "$KEY" > ~/.ssh/pkg_deploy)
+          echo 'pkg.duet3d.com ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIGx8fRQrknblBJ6x41/L06akEsaPG4mlzEy6V4ScYS8M' > ~/.ssh/known_hosts
+          printf '%s\n' 'Host pkg' '  HostName pkg.duet3d.com' '  User pkg' '  IdentityFile ~/.ssh/pkg_deploy' '  IdentitiesOnly yes' '  StrictHostKeyChecking yes' '  BatchMode yes' > ~/.ssh/config
+
       # Upload assets to stable-3.7 feed on pkg.duet3d.com
       - if: contains(github.ref, '3.7')
         name: Upload files to stable 3.7 feed
-        uses: Creepios/sftp-action@v1.0.5
-        with:
-          host: pkg.duet3d.com
-          port: 22
-          username: pkg
-          privateKey: ${{ secrets.PKG_DEPLOY_KEY }}
-          localPath: ./assets
-          remotePath: /var/rrf-pkg/stable-3.7
+        run: scp assets/* pkg:/var/rrf-pkg/stable-3.7/
 
       # Upload assets to unstable-3.7 feed on pkg.duet3d.com
       - if: contains(github.ref, '3.7')
         name: Upload files to unstable 3.7 feed
-        uses: Creepios/sftp-action@v1.0.5
-        with:
-          host: pkg.duet3d.com
-          port: 22
-          username: pkg
-          privateKey: ${{ secrets.PKG_DEPLOY_KEY }}
-          localPath: ./assets
-          remotePath: /var/rrf-pkg/unstable-3.7
+        run: scp assets/* pkg:/var/rrf-pkg/unstable-3.7/
+
+      - name: Remove the deploy key
+        if: always()
+        run: rm -f ~/.ssh/pkg_deploy
 
