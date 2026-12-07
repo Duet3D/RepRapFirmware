@@ -967,7 +967,7 @@ void LocalHeater::DoTuningStep() noexcept
 # if HAS_VOLTAGE_MONITOR
 				ExpansionMode::tuningVoltage = reprap.GetPlatform().GetCurrentPowerVoltage();	// save this while the heater is on
 # else
-				tuningVoltage = 0.0;
+				ExpansionMode::tuningVoltage = 0.0;
 # endif
 				ExpansionMode::dLow = peakTime - lastOnTime;
 				ExpansionMode::tOn = now - lastOnTime;
