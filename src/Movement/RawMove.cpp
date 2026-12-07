@@ -35,7 +35,7 @@ constexpr ObjectModelArrayTableEntry MovementState::objectModelArrayTable[] =
 	{
 		nullptr,					// no lock needed
 		OBJECT_MODEL_ARRAY_COUNT_NOSELF(reprap.GetGCodes().GetTotalAxes()),
-		OBJECT_MODEL_ARRAY_VALUE(self->currentUserPosition[context.GetLastIndex()], 3)
+		OBJECT_MODEL_ARRAY_VALUE(self->GetCurrentUserCoordinate(context.GetLastIndex()), 3)
 	},
 
 	// 1. Restore points
@@ -683,6 +683,12 @@ void MovementState::AdjustMotorPositions(const float adjustment[], size_t numMot
 	const LogicalDrivesBitmap drivesToAdjust = LogicalDrivesBitmap::MakeLowestNBits(numMotors);
 	move.SetLastEndpoints(GetNumber(), drivesToAdjust, lastKnownEndpoints);
 	move.SetMotorPositions(drivesToAdjust, lastKnownEndpoints, false);
+}
+
+// Get the current user coordinate for an axis. Called from the OM array table.
+float MovementState::GetCurrentUserCoordinate(size_t axis) const noexcept
+{
+	return currentUserPosition[axis] - reprap.GetGCodes().GetWorkplaceOffset(axis, currentCoordinateSystem);
 }
 
 /*static*/ void MovementState::SaveEndpointsBeforeSimulating() noexcept

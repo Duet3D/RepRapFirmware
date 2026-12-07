@@ -254,6 +254,8 @@ public:
 	static void DebugPrintLastKnownEndpoints(const char *_ecv_array str) noexcept;
 
 private:
+	float GetCurrentUserCoordinate(size_t axis) const noexcept;
+
 	MovementSystemNumber msNumber;
 
 	static int32_t lastKnownEndpoints[MaxAxesPlusExtruders];		// the last stored position of the logical drives
