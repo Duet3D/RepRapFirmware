@@ -63,7 +63,7 @@ target_include_directories(${DUET_BOARD} PRIVATE
     src/Networking/LwipEthernet/Lwip/src/include
     src/Networking/MQTT/MQTT_C/include
     ${_includes}
-    $<$<BOOL:${RRF_ATE_DIR}>:${RRF_ATE_DIR}/include>)
+    $<$<BOOL:${RRF_ATE}>:${RRF_ATE_DIR}/include>)
 
 target_compile_definitions(${DUET_BOARD} PRIVATE
     ${DUET_PART_DEFINE}
@@ -108,7 +108,7 @@ target_link_options(${DUET_BOARD} PRIVATE
     LINKER:--warn-unresolved-symbols)
 
 set(_ate)
-if(RRF_ATE_DIR)
+if(RRF_ATE)
     # The ATE test code is not clean under the firmware's warnings, so it gets its own flags
     file(GLOB _ate_sources CONFIGURE_DEPENDS "${RRF_ATE_DIR}/src/*.cpp")
     add_library(Duet3ATE STATIC ${_ate_sources})
