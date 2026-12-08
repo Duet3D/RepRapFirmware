@@ -5,6 +5,8 @@
 # Variants of a board, which its presets set:
 #   RRF_EMBEDDED_FILES  directory, under the project root, of files to embed after the image as its
 #                       filesystem, in place of the SD card
+#   RRF_ATE_DIR         checkout of the private Duet3ATE repository, whose test code turns the build
+#                       into the ATE firmware
 #
 # Library configuration:
 #   DUET_LIBRARIES    the libraries to build
@@ -32,6 +34,7 @@ set(COREN2G_SDHC ON)
 
 set(RRF_EMBEDDED_FILES "" CACHE STRING
     "Directory, under the project root, of files to embed as the filesystem in place of the SD card")
+set(RRF_ATE_DIR "" CACHE PATH "Checkout of the private Duet3ATE repository, to build the ATE firmware")
 
 set(RRF_INCLUDES)
 set(RRF_DISPLAY OFF)
@@ -59,6 +62,13 @@ endif()
 if(RRF_EMBEDDED_FILES)
     string(APPEND RRF_OUTPUT _no_SD)
     list(APPEND RRF_DEFINES USE_EMBEDDED_FILES)
+endif()
+if(RRF_ATE_DIR)
+    if(NOT EXISTS "${RRF_ATE_DIR}/include/Duet3Ate.h")
+        message(FATAL_ERROR "RRF_ATE_DIR '${RRF_ATE_DIR}' is not a Duet3ATE checkout: clone it there or set RRF_ATE_DIR")
+    endif()
+    string(APPEND RRF_OUTPUT _ATE)
+    list(APPEND RRF_DEFINES DUET3_ATE)
 endif()
 
 if(NOT DUET_MCU STREQUAL RRF_MCU)
