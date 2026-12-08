@@ -6,7 +6,7 @@
 #   RRF_EMBEDDED_FILES  directory, under the project root, of files to embed after the image as its
 #                       filesystem, in place of the SD card
 #   RRF_ATE             build the ATE firmware, with the test code of the private Duet3ATE repository
-#   RRF_ATE_DIR         its checkout; when empty, Duet3ATE in the project root or else next to it
+#   RRF_ATE_DIR         its checkout; when empty, lib/Duet3ATE or else Duet3ATE next to the project
 #
 # Library configuration:
 #   DUET_LIBRARIES    the libraries to build
@@ -35,7 +35,7 @@ set(COREN2G_SDHC ON)
 set(RRF_EMBEDDED_FILES "" CACHE STRING
     "Directory, under the project root, of files to embed as the filesystem in place of the SD card")
 set(RRF_ATE OFF CACHE BOOL "Build the ATE firmware, which needs a checkout of the private Duet3ATE repository")
-set(RRF_ATE_DIR "" CACHE PATH "Duet3ATE checkout; when empty, Duet3ATE in the project root or else next to it")
+set(RRF_ATE_DIR "" CACHE PATH "Duet3ATE checkout; when empty, lib/Duet3ATE or else Duet3ATE next to the project")
 
 set(RRF_INCLUDES)
 set(RRF_DISPLAY OFF)
@@ -66,14 +66,14 @@ if(RRF_EMBEDDED_FILES)
 endif()
 if(RRF_ATE)
     if(NOT RRF_ATE_DIR)
-        foreach(_dir "${CMAKE_SOURCE_DIR}/Duet3ATE" "${CMAKE_SOURCE_DIR}/../Duet3ATE")
+        foreach(_dir "${CMAKE_SOURCE_DIR}/lib/Duet3ATE" "${CMAKE_SOURCE_DIR}/../Duet3ATE")
             if(EXISTS "${_dir}/include/Duet3Ate.h")
                 set(RRF_ATE_DIR "${_dir}")
                 break()
             endif()
         endforeach()
         if(NOT RRF_ATE_DIR)
-            message(FATAL_ERROR "No Duet3ATE checkout in the project root or next to it: clone it there or set RRF_ATE_DIR")
+            message(FATAL_ERROR "No Duet3ATE checkout in lib/Duet3ATE or next to the project: clone it there or set RRF_ATE_DIR")
         endif()
     elseif(NOT EXISTS "${RRF_ATE_DIR}/include/Duet3Ate.h")
         message(FATAL_ERROR "RRF_ATE_DIR '${RRF_ATE_DIR}' is not a Duet3ATE checkout")
