@@ -543,6 +543,7 @@ GCodeResult RemoteHeater::UpdateHeaterMonitors(const StringRef& reply) noexcept
 			msg->monitors[i].sensor = monitors[i].GetSensorNumber();
 			msg->monitors[i].action = (uint8_t)monitors[i].GetAction();
 			msg->monitors[i].trigger = (int8_t)monitors[i].GetTrigger();
+			msg->monitors[i].zero = 0;										// this was added after release 3.7.1 so may not be zero in earlier firmware versions
 		}
 		return CanInterface::SendRequestAndGetStandardReply(buf, rid, reply);
 	}
