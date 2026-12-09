@@ -128,7 +128,7 @@ void ValueMenuItem::Draw(Lcd &_ecv_from lcd, PixelNumber rightMargin, bool highl
 					case 13: // U
 					case 14: // V
 					case 15: // W
-						currentValue.SetFloat(reprap.GetGCodes().GetUserCoordinate(reprap.GetGCodes().GetPrimaryMovementState(), itemNumber - 10));
+						currentValue.SetFloat(reprap.GetGCodes().GetPrimaryMovementState().GetCurrentUserCoordinate(itemNumber - 10));
 						break;
 
 					case 20:

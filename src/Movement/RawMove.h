@@ -118,6 +118,7 @@ public:
 	void ChangeSingleEndpointAfterHoming(size_t drive, int32_t ep) noexcept;
 	void AdjustMotorPositions(const float adjustment[], size_t numMotors) noexcept;			// adjust the endpoints following delta calibration
 	float LiveMachineCoordinate(unsigned int axisOrExtruder) const noexcept;				// Get a single coordinate for reporting e.g.in the OM
+	float GetCurrentUserCoordinate(size_t axis) const noexcept;
 	void RefreshMachineCoordinates(bool forced = false) noexcept;							// Re-fetch the machine coordinates from the motors, rate-limited unless forced
 	void UpdateOwnedDriveEndpointsFromMotors() noexcept;									// fetch lastKnownEndpoints from the motors for our owned drives and update the endpoints in our DDA ring
 	void UpdateOwnedDriveLastEndpoints(const int32_t endPoints[MaxAxes]) noexcept;			// update lastKnownEndpoints for our owned drives
@@ -254,8 +255,6 @@ public:
 	static void DebugPrintLastKnownEndpoints(const char *_ecv_array str) noexcept;
 
 private:
-	float GetCurrentUserCoordinate(size_t axis) const noexcept;
-
 	MovementSystemNumber msNumber;
 
 	static int32_t lastKnownEndpoints[MaxAxesPlusExtruders];		// the last stored position of the logical drives

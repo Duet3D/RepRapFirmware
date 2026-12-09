@@ -3850,7 +3850,7 @@ void GCodes::HandleM114(GCodeBuffer& gb, const StringRef& s) const noexcept
 	for (size_t axis = 0; axis < numVisibleAxes; ++axis)
 	{
 		// Don't put a space after the colon in the response, it confuses Pronterface
-		s.catf("%c:%.3f ", axisLetters[axis], (double)HideNan(GetUserCoordinate(ms, axis)));
+		s.catf("%c:%.3f ", axisLetters[axis], (double)HideNan(ms.GetCurrentUserCoordinate(axis)));
 	}
 
 	// Now the virtual extruder position, for Octoprint
@@ -5199,12 +5199,6 @@ void GCodes::ToolOffsetInverseTransform(const MovementState& ms, const float coo
 void GCodes::ToolOffsetInverseTransform(MovementState& ms) const noexcept
 {
 	ToolOffsetInverseTransform(ms, ms.raw.coords, ms.currentUserPosition);
-}
-
-// Get the current user coordinate and remove the coordinate rotation and workplace offset
-float GCodes::GetUserCoordinate(const MovementState& ms, size_t axis) const noexcept
-{
-	return (axis < numTotalAxes) ? ms.currentUserPosition[axis] - GetWorkplaceOffset(axis, ms.currentCoordinateSystem) : 0.0;
 }
 
 bool GCodes::AllAxesAreHomed() const noexcept

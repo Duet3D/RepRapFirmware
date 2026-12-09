@@ -688,7 +688,8 @@ void MovementState::AdjustMotorPositions(const float adjustment[], size_t numMot
 // Get the current user coordinate for an axis. Called from the OM array table.
 float MovementState::GetCurrentUserCoordinate(size_t axis) const noexcept
 {
-	return currentUserPosition[axis] - reprap.GetGCodes().GetWorkplaceOffset(axis, currentCoordinateSystem);
+	const GCodes& gcodes = reprap.GetGCodes();
+	return (axis < gcodes.GetTotalAxes()) ? currentUserPosition[axis] - gcodes.GetWorkplaceOffset(axis, currentCoordinateSystem) : 0.0;
 }
 
 /*static*/ void MovementState::SaveEndpointsBeforeSimulating() noexcept

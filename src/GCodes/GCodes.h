@@ -140,7 +140,6 @@ public:
 	float GetTotalRawExtrusion() const noexcept { return rawExtruderTotal; }	// Get the total extrusion since start of print, all drives
 	float GetTotalBabyStepOffset(size_t axis) const noexcept
 		pre(axis < MaxAxes);
-	float GetUserCoordinate(const MovementState& ms, size_t axis) const noexcept;	// Get the current user coordinate in the current workspace coordinate system
 
 	bool CheckNetworkCommandAllowed(GCodeBuffer& gb, const StringRef& reply, GCodeResult& result) noexcept;
 	bool CheckMovementNotHeld(const GCodeBuffer& gb, const StringRef& reply, GCodeResult& result) const noexcept;	// While a feed hold is active, make macro movement wait and reject interactive movement
