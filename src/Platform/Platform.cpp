@@ -2696,7 +2696,7 @@ GCodeResult Platform::SendI2cOrModbus(GCodeBuffer& gb, const StringRef &reply) T
 			}
 
 			GCodeResult rslt = auxDevices[auxChannel].SendModbusRegisters(address, function, firstRegister, numToSend, (const uint8_t*)registersToSend);
-			if (rslt == GCodeResult::ok)
+			if (rslt == GCodeResult::ok)			// note, SendModbusRegisters cannot return GCodeResult::warning
 			{
 				do
 				{
@@ -2727,7 +2727,7 @@ GCodeResult Platform::SendI2cOrModbus(GCodeBuffer& gb, const StringRef &reply) T
 			const uint32_t numToReceive = gb.GetLimitedUIValue('R', 1, MaxI2cOrModbusValues + 1);
 			uint8_t dataIn[MaxI2cOrModbusValues];
 			GCodeResult rslt = auxDevices[auxChannel].ModbusRawTransaction(address, bValues, numToSend, dataIn, numToReceive);
-			if (rslt == GCodeResult::ok)
+			if (rslt == GCodeResult::ok)			// note, ModbusRawTransaction cannot return GCodeResult::warning
 			{
 				do
 				{
@@ -2735,7 +2735,7 @@ GCodeResult Platform::SendI2cOrModbus(GCodeBuffer& gb, const StringRef &reply) T
 					rslt = auxDevices[auxChannel].CheckModbusResult();
 				} while (rslt == GCodeResult::notFinished);
 
-				if (rslt == GCodeResult::ok)
+				if (Succeeded(rslt))
 				{
 					if (resultVar != nullptr)
 					{
@@ -2964,14 +2964,14 @@ GCodeResult Platform::ReceiveI2cOrModbus(GCodeBuffer& gb, const StringRef &reply
 			const uint8_t function = (gb.Seen('F')) ? gb.GetLimitedUIValue('F', 1, 5) : 4;			// default to Modbus function Read Input Registers but also allow Read Holding Registers, Read Coils, Read Inputs
 			uint16_t registersToReceive[MaxI2cOrModbusValues];
 			GCodeResult rslt = auxDevices[auxChannel].ReadModbusRegisters(address, function, firstRegister, numValues, (uint8_t*)registersToReceive);
-			if (rslt == GCodeResult::ok)
+			if (rslt == GCodeResult::ok)			// note, ReadModbusRegisters cannot return GCodeResult::warning
 			{
 				do
 				{
 					delay(2);
 					rslt = auxDevices[auxChannel].CheckModbusResult();
 				} while (rslt == GCodeResult::notFinished);
-				if (rslt == GCodeResult::ok)
+				if (Succeeded(rslt))
 				{
 					switch (function)
 					{
@@ -3036,7 +3036,7 @@ GCodeResult Platform::ReceiveI2cOrModbus(GCodeBuffer& gb, const StringRef &reply
 		{
 			uint8_t dataReceived[MaxI2cOrModbusValues];
 			GCodeResult rslt = auxDevices[auxChannel].ReadUartData(dataReceived, numValues);
-			if (rslt == GCodeResult::ok)
+			if (Succeeded(rslt))
 			{
 				if (resultVar != nullptr)
 				{

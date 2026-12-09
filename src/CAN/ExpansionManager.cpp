@@ -531,7 +531,7 @@ GCodeResult ExpansionManager::UpdateRemoteFirmware(uint32_t boardAddress, GCodeB
 	msg2->invertedBoardId = (uint8_t)~boardAddress;
 	msg2->module = moduleNumber;
 	const GCodeResult rslt = CanInterface::SendRequestAndGetStandardReply(buf2, rid2, reply);
-	if (rslt == GCodeResult::ok)
+	if (Succeeded(rslt))
 	{
 		WriteLocker lock(boardsLock);
 		UpdateBoardState(boardAddress, BoardState::flashing);
@@ -649,7 +649,7 @@ GCodeResult ExpansionManager::ConfigureConnectionTimeout(GCodeBuffer& gb, const 
 			CanMessageGenericConstructor cons(M959Params);
 			cons.PopulateFromCommand(gb);
 			const GCodeResult rslt = cons.SendAndGetResponse(CanMessageType::setConnectionTimeout, (CanAddress)address, reply);
-			if (rslt == GCodeResult::ok)						// only adopt the new timeout if the board did, otherwise the two ends would disagree
+			if (Succeeded(rslt))						// only adopt the new timeout if the board did, otherwise the two ends would disagree
 			{
 				{
 					WriteLocker lock(boardsLock);

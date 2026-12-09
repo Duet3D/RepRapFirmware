@@ -2463,16 +2463,16 @@ bool Move::EnableIfIdle(size_t driver) noexcept
 
 GCodeResult Move::ConfigurePhaseStepping(size_t axisOrExtruder, float value, PhaseStepConfig config, const StringRef& reply) noexcept
 {
+	GCodeResult rslt = GCodeResult::ok;
 #if SUPPORT_CAN_EXPANSION
 	// Configure remote drivers first so that a failed remote update leaves the local record unchanged
-	GCodeResult rslt = GCodeResult::ok;
 	IterateRemoteDrivers(axisOrExtruder, [config, value, &rslt, &reply](DriverId driver) noexcept -> void {
-		if (rslt == GCodeResult::ok)
+		if (Succeeded(rslt))
 		{
-			rslt = CanInterface::SetRemotePhaseStepParam(driver, (config == PhaseStepConfig::kv) ? 'V' : 'A', value, reply);
+			rslt = max<GCodeResult>(rslt, CanInterface::SetRemotePhaseStepParam(driver, (config == PhaseStepConfig::kv) ? 'V' : 'A', value, reply));
 		}
 	});
-	if (rslt != GCodeResult::ok)
+	if (!Succeeded(rslt))
 	{
 		return rslt;
 	}
@@ -2497,7 +2497,7 @@ GCodeResult Move::ConfigurePhaseStepping(size_t axisOrExtruder, float value, Pha
 #endif
 		break;
 	}
-	return GCodeResult::ok;
+	return rslt;
 }
 
 PhaseStepParams Move::GetPhaseStepParams(size_t axisOrExtruder) const noexcept

@@ -148,7 +148,7 @@ GCodeResult GpInputPort::Configure(uint32_t gpinNumber, GCodeBuffer &gb, const S
 		{
 			handle.Set(RemoteInputHandle::typeGpIn, gpinNumber, 0);
 			rslt = CanInterface::CreateHandle(newBoard, handle, pinName.c_str(), 0, MinimumGpinReportInterval, &currentState, reply);
-			if (rslt == GCodeResult::ok)
+			if (Succeeded(rslt))
 			{
 				boardAddress = newBoard;
 			}

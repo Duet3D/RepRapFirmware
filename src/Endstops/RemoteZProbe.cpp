@@ -41,7 +41,7 @@ GCodeResult RemoteZProbe::AppendPinNames(const StringRef& str) noexcept
 {
 	String<StringLength100> reply;
 	const GCodeResult rslt = CanInterface::GetHandlePinName(boardAddress, handle, nullptr, reply.GetRef());
-	if (rslt == GCodeResult::ok)
+	if (Succeeded(rslt))
 	{
 		str.cat(", input pin ");
 		str.cat(reply.c_str());
@@ -71,7 +71,7 @@ bool RemoteZProbe::Stopped() const noexcept
 GCodeResult RemoteZProbe::DoTare(uint32_t mode, const StringRef& reply) noexcept
 {
 	const GCodeResult rslt = CanInterface::TareHandle(boardAddress, handle, mode, tareBaseline, reply);
-	if (rslt == GCodeResult::ok)
+	if (Succeeded(rslt))
 	{
 		// The driver pins the reading to exactly zero when the cell or its reference channel is dead or the signal is at the ADC rail,
 		// and a healthy cell never reads exactly zero through the noise
@@ -113,7 +113,7 @@ bool RemoteZProbe::SetProbing(bool isProbing) noexcept
 			{
 				// Latch the baseline and stop it tracking so that the trigger comparison stays fixed for the whole probing move
 				rslt = DoTare(CanMessageChangeInputMonitorV1::paramTareAndHold, reply.GetRef());
-				if (rslt == GCodeResult::ok && preloadLimits[0] < preloadLimits[1])
+				if (Succeeded(rslt) && preloadLimits[0] < preloadLimits[1])
 				{
 					const float preload = (float)tareBaseline * gramsPerCount;
 					if (preload < preloadLimits[0] || preload > preloadLimits[1])
@@ -129,13 +129,13 @@ bool RemoteZProbe::SetProbing(bool isProbing) noexcept
 				rslt = CanInterface::TareHandle(boardAddress, handle, CanMessageChangeInputMonitorV1::paramTrackOnly, tareBaseline, reply.GetRef());
 			}
 		}
-		if (rslt == GCodeResult::ok && isProbing && (type == ZProbeType::scanningAnalog || type == ZProbeType::analog || type == ZProbeType::loadCell))
+		if (Succeeded(rslt) && isProbing && (type == ZProbeType::scanningAnalog || type == ZProbeType::analog || type == ZProbeType::loadCell))
 		{
-			rslt = CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply.GetRef());
+			rslt = max<GCodeResult>(rslt, CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply.GetRef()));
 		}
-		if (rslt == GCodeResult::ok)
+		if (Succeeded(rslt))
 		{
-			rslt = CanInterface::ChangeHandleResponseTime(boardAddress, handle, (isProbing) ? ActiveProbeReportInterval : InactiveProbeReportInterval, nullptr, reply.GetRef());
+			rslt = max<GCodeResult>(rslt, CanInterface::ChangeHandleResponseTime(boardAddress, handle, (isProbing) ? ActiveProbeReportInterval : InactiveProbeReportInterval, nullptr, reply.GetRef()));
 		}
 	}
 	if (rslt != GCodeResult::ok)
@@ -143,7 +143,7 @@ bool RemoteZProbe::SetProbing(bool isProbing) noexcept
 		reply.cat('\n');
 		reprap.GetPlatform().Message(GetGenericMessageType(rslt), reply.c_str());
 	}
-	return rslt == GCodeResult::ok;
+	return Succeeded(rslt);
 }
 
 // Create a remote Z probe
@@ -216,10 +216,10 @@ GCodeResult RemoteZProbe::Configure(GCodeBuffer& gb, const StringRef &reply, boo
 
 	// All other configuration items are handled by the base class function
 	const GCodeResult rslt = ZProbe::Configure(gb, reply, seen);
-	if (rslt == GCodeResult::ok && type == ZProbeType::loadCell && gb.Seen('V'))
+	if (Succeeded(rslt) && type == ZProbeType::loadCell && gb.Seen('V'))
 	{
 		// The scale converts the grams threshold to counts, so a new scale invalidates the count threshold held by the board
-		return CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply);
+		return max<GCodeResult>(rslt, CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply));
 	}
 	return rslt;
 }
@@ -227,10 +227,9 @@ GCodeResult RemoteZProbe::Configure(GCodeBuffer& gb, const StringRef &reply, boo
 GCodeResult RemoteZProbe::HandleG31(GCodeBuffer& gb, const StringRef& reply) /*override*/ THROWS(GCodeException)
 {
 	GCodeResult rslt = ZProbe::HandleG31(gb, reply);
-	if ((type == ZProbeType::analog || type == ZProbeType::scanningAnalog || type == ZProbeType::loadCell) && gb.Seen('P') && (rslt == GCodeResult::ok || rslt <= GCodeResult::warning))
+	if ((type == ZProbeType::analog || type == ZProbeType::scanningAnalog || type == ZProbeType::loadCell) && gb.Seen('P') && Succeeded(rslt))
 	{
-		const GCodeResult rslt2 = CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply);
-		if (rslt2 > rslt) { rslt = rslt2; }
+		rslt = max<GCodeResult>(rslt, CanInterface::ChangeHandleThreshold(boardAddress, handle, GetThresholdCounts(), &currentState, reply));
 	}
 	return rslt;
 }

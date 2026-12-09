@@ -127,7 +127,7 @@ GCodeResult FansManager::ConfigureFanPort(GCodeBuffer& gb, const StringRef& repl
 		{
 			auto *newFan = new RemoteFan(fanNum, board);
 			const GCodeResult rslt = newFan->ConfigurePort(pinName.c_str(), newFreq, newPpr, reply);
-			if (rslt == GCodeResult::ok)
+			if (Succeeded(rslt))
 			{
 				fans[fanNum] = newFan;
 			}

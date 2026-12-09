@@ -583,7 +583,7 @@ void RepRap::Init() noexcept
 		}
 		while (rslt == GCodeResult::notFinished);
 
-		if (rslt == GCodeResult::ok)
+		if (Succeeded(rslt))
 		{
 # if defined(DUET3_MB6HC)
 			network->CreateAdditionalInterface();		// do this now because config.g may refer to it

@@ -436,9 +436,9 @@ uint16_t Tool::numToolsToReport = 0;
 {
 	GCodeResult rslt = GCodeResult::ok;
 	ReadLocker lock(toolListLock);
-	for (Tool *_ecv_null tool = toolList; tool != nullptr && rslt == GCodeResult::ok; tool = tool->Next())
+	for (Tool *_ecv_null tool = toolList; tool != nullptr && Succeeded(rslt); tool = tool->Next())
 	{
-		rslt = tool->SetFirmwareRetraction(gb, reply, outBuf);
+		rslt = max<GCodeResult>(rslt, tool->SetFirmwareRetraction(gb, reply, outBuf));
 	}
 	return rslt;
 }

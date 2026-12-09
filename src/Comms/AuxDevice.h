@@ -55,11 +55,17 @@ public:
 	bool ConfigureDirectionPort(const char *_ecv_array pinName, const StringRef& reply) THROWS(GCodeException);
 	void AppendDirectionPortName(const StringRef& reply) const noexcept;
 
-	GCodeResult SendModbusRegisters(uint8_t p_slaveAddress, uint8_t p_function, uint16_t p_startRegister, uint16_t p_numRegisters, const uint8_t *_ecv_array data) noexcept;
+	// The following 4 functions may not return GCodeResult::warning because they have no means to pass back a warning message.
+	// Callers to these functions assume this.
+	GCodeResult SendModbusRegisters(uint8_t p_slaveAddress, uint8_t p_function, uint16_t p_startRegister, uint16_t p_numRegisters, const uint8_t *_ecv_array data) noexcept
+		post(_ecv_result != GCodeResult::warning);
 	GCodeResult ReadModbusRegisters(uint8_t p_slaveAddress, uint8_t p_function, uint16_t p_startRegister, uint16_t p_numRegisters, uint8_t *_ecv_array data) noexcept
-		pre(function == 3 || function == 4);
-	GCodeResult ModbusRawTransaction(uint8_t p_slaveAddress, const uint8_t *_ecv_array rawDataOut, size_t numOut, uint8_t *_ecv_array rawDataIn, size_t numIn) noexcept;
-	GCodeResult CheckModbusResult() noexcept;
+		pre(function == 3 || function == 4)
+		post(_ecv_result != GCodeResult::warning);
+	GCodeResult ModbusRawTransaction(uint8_t p_slaveAddress, const uint8_t *_ecv_array rawDataOut, size_t numOut, uint8_t *_ecv_array rawDataIn, size_t numIn) noexcept
+		post(_ecv_result != GCodeResult::warning);
+	GCodeResult CheckModbusResult() noexcept
+		post(_ecv_result != GCodeResult::warning);
 
 	void TxEndedCallback() noexcept;
 #endif

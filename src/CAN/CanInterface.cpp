@@ -1808,7 +1808,7 @@ GCodeResult CanInterface::CreateHandle(CanAddress boardAddress, RemoteInputHandl
 
 	uint8_t extra;
 	const GCodeResult rslt = SendRequestAndGetStandardReply(buf, rid, reply, &extra);
-	if (rslt == GCodeResult::ok && currentState != nullptr)
+	if (Succeeded(rslt) && currentState != nullptr)
 	{
 		*currentState = (extra != 0);
 	}
@@ -1836,7 +1836,7 @@ static GCodeResult ChangeInputMonitor(CanAddress boardAddress, RemoteInputHandle
 	msg->param = param;
 	uint8_t extra;
 	const GCodeResult rslt = CanInterface::SendRequestAndGetStandardReply(buf, rid, reply, &extra, words);
-	if (rslt == GCodeResult::ok && retVal != nullptr)
+	if (Succeeded(rslt) && retVal != nullptr)
 	{
 		*retVal = extra;
 	}
@@ -1935,7 +1935,7 @@ GCodeResult CanInterface::TareHandle(CanAddress boardAddress, RemoteInputHandle 
 {
 	uint32_t words[CanMessageStandardReply::MaxNumWords];
 	const GCodeResult rslt = ChangeInputMonitor(boardAddress, h, CanMessageChangeInputMonitorV1::actionTare, mode, nullptr, reply, words);
-	if (rslt == GCodeResult::ok)
+	if (Succeeded(rslt))
 	{
 		baseline = (int32_t)words[0];
 	}

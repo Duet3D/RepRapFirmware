@@ -246,13 +246,13 @@ GCodeResult Heater::SetModel(float hr, float bcr, float fcr, float coolingRateEx
 		if (model.IsEnabled())
 		{
 			rslt = UpdateRemoteModel(reply);
-			if (rslt == GCodeResult::ok)
+			if (Succeeded(rslt))
 			{
 				const float predictedMaxTemp = GetModel().EstimateMaxTemperatureRise() + NormalAmbientTemperature;
 				const float noWarnTemp = (GetHighestTemperatureLimit() - NormalAmbientTemperature) * 1.5 + 50.0;		// allow 50% extra power plus enough for an extra 50C
 				if (predictedMaxTemp > noWarnTemp)
 				{
-					reply.printf("Heater %u predicted maximum temperature at full power is %d" DEGREE_SYMBOL "C", GetHeaterNumber(), (int)predictedMaxTemp);
+					reply.lcatf("Heater %u predicted maximum temperature at full power is %d" DEGREE_SYMBOL "C", GetHeaterNumber(), (int)predictedMaxTemp);
 					rslt = GCodeResult::warning;
 				}
 			}
@@ -318,7 +318,7 @@ GCodeResult Heater::StartAutoTune(GCodeBuffer& gb, const StringRef& reply, FansB
 	tuningQuietMode = gb.Seen('Q') && gb.GetUIValue() != 0;
 
 	const GCodeResult rslt = StartAutoTune(reply, seenA, ambientTemp);
-	if (rslt == GCodeResult::ok)
+	if (Succeeded(rslt))
 	{
 		reply.printf("Auto tuning heater %u using target temperature %.1f" DEGREE_SYMBOL "C and PWM %.2f - do not leave printer unattended",
 						GetHeaterNumber(), (double)targetTemp, (double)tuningPwm);
