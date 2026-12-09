@@ -28,7 +28,6 @@ public:
 	float GetEndstopPosition(size_t drive, bool highEnd) noexcept override;
 	AxesBitmap AxesAssumedHomed(AxesBitmap g92Axes) const noexcept override;
 	AxesBitmap MustBeHomedAxes(AxesBitmap axesMoving, bool disallowMovesBeforeHoming) const noexcept override;
-	AxesBitmap GetHomingFileName(AxesBitmap toBeHomed, AxesBitmap alreadyHomed, size_t numVisibleAxes, const StringRef& filename) const noexcept override;
 	void LimitSpeedAndAcceleration(DDA& dda, const float *_ecv_array normalisedDirectionVector, size_t numVisibleAxes, bool continuousRotationShortcut) const noexcept override;
 	bool IsContinuousRotationAxis(size_t axis) const noexcept override;
 	LogicalDrivesBitmap GetControllingDrives(size_t axis, bool forHoming) const noexcept override;
@@ -42,8 +41,6 @@ private:
 	static constexpr float DefaultMaxRadius = 150.0;
 	static constexpr float DefaultMaxTurntableSpeed = 30.0;				// degrees per second
 	static constexpr float DefaultMaxTurntableAcceleration = 30.0;		// degrees per second per second
-	static constexpr const char *_ecv_array HomeRadiusFileName = "homeradius.g";
-	static constexpr const char *_ecv_array HomeBedFileName = "homebed.g";
 
 	PolarKinematics() noexcept;
 

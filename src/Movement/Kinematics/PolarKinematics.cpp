@@ -252,30 +252,6 @@ AxesBitmap PolarKinematics::MustBeHomedAxes(AxesBitmap axesMoving, bool disallow
 	return axesMoving;
 }
 
-// This function is called when a request is made to home the axes in 'toBeHomed' and the axes in 'alreadyHomed' have already been homed.
-// If we can proceed with homing some axes, return the name of the homing file to be called. Optionally, update 'alreadyHomed' to indicate
-// that some additional axes should be considered not homed.
-// If we can't proceed because other axes need to be homed first, return nullptr and pass those axes back in 'mustBeHomedFirst'.
-AxesBitmap PolarKinematics::GetHomingFileName(AxesBitmap toBeHomed, AxesBitmap alreadyHomed, size_t numVisibleAxes, const StringRef& filename) const noexcept
-{
-	// Ask the base class which homing file we should call first
-	const AxesBitmap ret = Kinematics::GetHomingFileName(toBeHomed, alreadyHomed, numVisibleAxes, filename);
-	if (ret.IsNonEmpty())
-	{
-		// Change the returned name if it is X or Y
-		if (StringEqualsIgnoreCase(filename.c_str(), "homex.g"))
-		{
-			filename.copy(HomeRadiusFileName);
-		}
-		else if (StringEqualsIgnoreCase(filename.c_str(), "homey.g"))
-		{
-			filename.copy(HomeBedFileName);
-		}
-	}
-
-	return ret;
-}
-
 float PolarKinematics::GetEndstopPosition(size_t drive, bool highEnd) noexcept
 {
 	switch(drive)
