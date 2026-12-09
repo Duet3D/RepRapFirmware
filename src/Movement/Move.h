@@ -29,10 +29,6 @@
 #include <Movement/PhaseStep.h>
 #endif
 
-#if SUPPORT_ASYNC_MOVES
-# include "HeightControl/HeightController.h"
-#endif
-
 #if SUPPORT_REMOTE_COMMANDS
 # include <CanMessageFormats.h>
 class CanMessageBuffer;
@@ -425,13 +421,6 @@ public:
 # endif
 #endif
 
-#if SUPPORT_ASYNC_MOVES
-	AsyncMove *_ecv_null LockAuxMove() noexcept;											// Get and lock the aux move buffer
-	void ReleaseAuxMove(bool hasNewMove) noexcept;											// Release the aux move buffer and optionally signal that it contains a move
-	GCodeResult ConfigureHeightFollowing(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);	// Configure height following
-	GCodeResult StartHeightFollowing(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);		// Start/stop height following
-#endif
-
 	const RandomProbePointSet& GetProbePoints() const noexcept { return probePoints; }		// Return the probe point set constructed from G30 commands
 
 	float GetTopSpeedMmPerSec(size_t msNumber) const noexcept pre(msNumber < NumMovementSystems) { return rings[msNumber].GetTopSpeedMmPerSec(); }
@@ -684,13 +673,6 @@ private:
 #endif
 #if SUPPORT_CAN_EXPANSION && !SUPPORT_PHASE_STEPPING
 	PhaseStepParams remotePhaseStepParams[MaxAxesPlusExtruders];	// Kv/Ka per logical drive for reporting; boards with local phase stepping keep these in the DMs instead
-#endif
-
-#if SUPPORT_ASYNC_MOVES
-	AsyncMove auxMove;
-	volatile bool auxMoveLocked;
-	volatile bool auxMoveAvailable;
-	HeightController *_ecv_null heightController;
 #endif
 
 	SimulationMode simulationMode;						// Are we simulating, or really printing?

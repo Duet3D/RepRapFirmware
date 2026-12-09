@@ -223,24 +223,6 @@ bool DDARing::AddSpecialMove(float feedRate, const float coords[MaxDriversPerAxi
 	return false;
 }
 
-#if SUPPORT_ASYNC_MOVES
-
-// Add an asynchronous motor move
-bool DDARing::AddAsyncMove(const AsyncMove& nextMove) noexcept
-{
-	if (addPointer->InitAsyncMove(*this, nextMove))
-	{
-		lastHomingMoveDda = nullptr;
-		addPointer->SetState(DDA::planned);
-		addPointer = addPointer->GetNext();
-		scheduledMoves++;
-		return true;
-	}
-	return false;
-}
-
-#endif
-
 // Try to process moves in the ring. Called by the Move task.
 // Return the maximum time in milliseconds that should elapse before we prepare further unprepared moves that are already in the ring, or MoveTiming::StandardMoveWakeupInterval if there are no unprepared moves left.
 uint32_t DDARing::Spin(uint32_t prepareAdvanceTime, SimulationMode simulationMode, bool signalMoveCompletion, bool shouldStartMove) noexcept

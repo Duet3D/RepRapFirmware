@@ -751,62 +751,6 @@ bool DDA::InitLeadscrewMove(DDARing& ring, float feedrate, const float adjustmen
 	return RecalculateMove(ring) == MovementError::ok;
 }
 
-# if SUPPORT_ASYNC_MOVES
-
-// Set up an async motor move returning true if the move does anything.
-// All async moves are relative and linear.
-bool DDA::InitAsyncMove(DDARing& ring, const AsyncMove& nextMove) noexcept
-{
-	// 1. Compute the new endpoints and the movement vector
-	bool realMove = false;
-
-	const Move& move = reprap.GetMove();
-	for (size_t drive = 0; drive < MaxAxesPlusExtruders; drive++)
-	{
-		// Note, the correspondence between endCoordinates and endPoint will not be exact because of rounding error.
-		// This doesn't matter for the current application because we don't use either of these fields.
-
-		// If it's a delta then we can only do async tower moves in the Z direction and on any additional linear axes
-		const size_t axisToUse = (move.GetKinematics().GetLegacyType() == KinematicsType::linearDelta && drive <= Z_AXIS) ? Z_AXIS : drive;
-		directionVector[drive] = nextMove.movements[axisToUse];
-		const int32_t delta = lrintf(nextMove.movements[axisToUse] * move.DriveStepsPerMm(drive));
-		endPoint[drive] = prev->endPoint[drive] + delta;
-		if (delta != 0)
-		{
-			realMove = true;
-		}
-	}
-
-	// 2. Throw it away if there's no real movement.
-	if (!realMove)
-	{
-		return false;
-	}
-
-	// 3. Store some values
-	flags.all = 0;
-	virtualExtruderPosition = 0;
-	tool = nullptr;
-	filePos = noFilePosition;
-	originalFeedRate = 0.0;
-
-	startSpeed = nextMove.startSpeed;
-	endSpeed = nextMove.endSpeed;
-	requestedSpeed = nextMove.requestedSpeed;
-	maxAcceleration = nextMove.accelDecel;
-
-# if SUPPORT_LASER || SUPPORT_IOBITS
-	laserPwmOrIoBits.Clear();
-# endif
-
-	// Currently we normalise the vector sum of all motor movements to unit length.
-	totalDistance = Normalise(directionVector);
-
-	return RecalculateMove(ring) == MovementError::ok;
-}
-
-#endif
-
 // Return true if this move is or might have been intended to be a deceleration-only move
 // A move planned as a deceleration-only move may have a short acceleration segment at the start because of rounding error
 bool DDA::IsDecelerationMove() const noexcept

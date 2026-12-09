@@ -4134,12 +4134,6 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				result = reprap.GetMove().GetAxisShaper().Configure(gb, reply);
 				break;
 
-#if SUPPORT_ASYNC_MOVES
-			case 594:	// Enter or leave height following mode
-				result = reprap.GetMove().StartHeightFollowing(gb, reply);
-				break;
-#endif
-
 			case 595:	// Configure movement queue size
 				if (!LockAllMovementSystemsAndWaitForStandstill(gb))
 				{
@@ -4747,12 +4741,6 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 			case 950:	// configure I/O pins
 				result = platform.ConfigurePort(gb, reply);
 				break;
-
-#if SUPPORT_ASYNC_MOVES
-			case 951:	// configure height control
-				result = reprap.GetMove().ConfigureHeightFollowing(gb, reply);
-				break;
-#endif
 
 #if SUPPORT_CAN_EXPANSION
 			case 952:	// change expansion board CAN address

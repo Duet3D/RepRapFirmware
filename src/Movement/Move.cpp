@@ -392,9 +392,6 @@ Move::Move() noexcept
 	  lastStepLowTime(0),
 #endif
 	  lastDirChangeTime(0),
-#if SUPPORT_ASYNC_MOVES
-	  heightController(nullptr),
-#endif
 	  jerkPolicy(0),
 	  numCalibratedFactors(0)
 {
@@ -605,11 +602,6 @@ void Move::Init() noexcept
 	eventOnStallDrivers.Clear();
 #endif
 
-#if SUPPORT_ASYNC_MOVES
-	auxMoveAvailable = false;
-	auxMoveLocked = false;
-#endif
-
 	// Clear the transforms
 	SetIdentityTransform();
 	compensateXY = true;
@@ -781,55 +773,36 @@ void Move::Exit() noexcept
 		const bool canAddRing1Move = rings[1].CanAddMove();
 		if (canAddRing1Move)
 		{
-			if (auxMoveAvailable)
+			// If there's a G Code move available, add it to the DDA ring for processing.
+			RawMove nextMove;
+			GCodes& gcodes = reprap.GetGCodes();
+			if (gcodes.ReadMove(1, nextMove))							// if we have a new move
 			{
 				moveRead = true;
-				if (rings[1].AddAsyncMove(auxMove))
+				if (simulationMode < SimulationMode::partial)			// in simulation mode partial, we don't process incoming moves beyond this point
 				{
-					const uint32_t now = millis();
-					const uint32_t timeWaiting = now - whenLastMoveAdded[1];
-					if (timeWaiting > longestGcodeWaitInterval)
+					if (nextMove.moveType == 0)
 					{
-						longestGcodeWaitInterval = timeWaiting;
+						AxisAndBedTransform(nextMove.coords, nextMove.movementTool, true);
 					}
-					whenLastMoveAdded[1] = now;
-					moveState = MoveState::collecting;
-				}
-				auxMoveAvailable = false;
-			}
-			else
-			{
-				// If there's a G Code move available, add it to the DDA ring for processing.
-				RawMove nextMove;
-				GCodes& gcodes = reprap.GetGCodes();
-				if (gcodes.ReadMove(1, nextMove))							// if we have a new move
-				{
-					moveRead = true;
-					if (simulationMode < SimulationMode::partial)			// in simulation mode partial, we don't process incoming moves beyond this point
-					{
-						if (nextMove.moveType == 0)
-						{
-							AxisAndBedTransform(nextMove.coords, nextMove.movementTool, true);
-						}
 
-						const MovementError err = (nextMove.isHoldJog != 0)
-													? rings[1].AddHoldJog(nextMove, !IsRawMotorMove(nextMove.moveType))
-														: rings[1].AddStandardMove(nextMove, !IsRawMotorMove(nextMove.moveType));
-						if (err == MovementError::ok)
+					const MovementError err = (nextMove.isHoldJog != 0)
+												? rings[1].AddHoldJog(nextMove, !IsRawMotorMove(nextMove.moveType))
+													: rings[1].AddStandardMove(nextMove, !IsRawMotorMove(nextMove.moveType));
+					if (err == MovementError::ok)
+					{
+						const uint32_t now = millis();
+						const uint32_t timeWaiting = now - whenLastMoveAdded[1];
+						if (timeWaiting > longestGcodeWaitInterval)
 						{
-							const uint32_t now = millis();
-							const uint32_t timeWaiting = now - whenLastMoveAdded[1];
-							if (timeWaiting > longestGcodeWaitInterval)
-							{
-								longestGcodeWaitInterval = timeWaiting;
-							}
-							whenLastMoveAdded[1] = now;
-							moveState = MoveState::collecting;
+							longestGcodeWaitInterval = timeWaiting;
 						}
-						else if (err != MovementError::noMovement)
-						{
-							gcodes.ReportMovementError(err);
-						}
+						whenLastMoveAdded[1] = now;
+						moveState = MoveState::collecting;
+					}
+					else if (err != MovementError::noMovement)
+					{
+						gcodes.ReportMovementError(err);
 					}
 				}
 			}
@@ -4157,53 +4130,6 @@ GCodeResult Move::UpdateRemoteStepsPerMmAndMicrostepping(AxesBitmap axesAndExtru
 								}
 							);
 	return CanInterface::SetRemoteDriverStepsPerMmAndMicrostepping(data, reply);
-}
-
-#endif
-
-#if SUPPORT_ASYNC_MOVES
-
-// Get and lock the aux move buffer. If successful, return a pointer to the buffer.
-// The caller must not attempt to lock the aux buffer more than once, and must call ReleaseAuxMove to release the buffer.
-AsyncMove *_ecv_null Move::LockAuxMove() noexcept
-{
-	AtomicCriticalSectionLocker lock;
-	if (!auxMoveLocked && !auxMoveAvailable)
-	{
-		auxMoveLocked = true;
-		return &auxMove;
-	}
-	return nullptr;
-}
-
-// Release the aux move buffer and optionally signal that it contains a move
-// The caller must have locked the buffer before calling this. If it calls this with hasNewMove true, it must have populated the move buffer with the move details
-void Move::ReleaseAuxMove(bool hasNewMove) noexcept
-{
-	auxMoveAvailable = hasNewMove;
-	auxMoveLocked = false;
-	MoveAvailable();
-}
-
-// Configure height following
-GCodeResult Move::ConfigureHeightFollowing(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
-{
-	if (heightController == nullptr)
-	{
-		heightController = new HeightController;
-	}
-	return heightController->Configure(gb, reply);
-}
-
-// Start/stop height following
-GCodeResult Move::StartHeightFollowing(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
-{
-	if (heightController == nullptr)
-	{
-		reply.copy("Height following has not been configured");
-		return GCodeResult::error;
-	}
-	return heightController->StartHeightFollowing(gb, reply);
 }
 
 #endif

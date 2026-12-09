@@ -29,9 +29,6 @@ public:
 	bool CanAddMove() const noexcept;
 	MovementError AddStandardMove(const RawMove &nextMove, bool doMotorMapping) noexcept SPEED_CRITICAL;	// Set up a new move, returning true if it represents real movement
 	bool AddSpecialMove(float feedRate, const float coords[MaxDriversPerAxis]) noexcept;
-#if SUPPORT_ASYNC_MOVES
-	bool AddAsyncMove(const AsyncMove& nextMove) noexcept;
-#endif
 
 	uint32_t Spin(uint32_t prepareAdvanceTime, SimulationMode simulationMode, bool signalMoveCompletion, bool shouldStartMove) noexcept SPEED_CRITICAL;	// Try to process moves in the ring
 	bool IsIdle() const noexcept;														// Return true if this DDA ring is idle
