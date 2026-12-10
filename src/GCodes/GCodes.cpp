@@ -1438,7 +1438,11 @@ bool GCodes::DoEmergencyPause() noexcept
 		if (reprap.UsingSbcInterface() && ms.GetNumber() == 0)
 		{
 			// FIXME This needs to report the file position of the second file as well (if applicable)
+# if HAS_VOLTAGE_MONITOR
 			PrintPausedReason reason = platform.IsPowerOk() ? PrintPausedReason::stall : PrintPausedReason::lowVoltage;
+# else
+			PrintPausedReason reason = PrintPausedReason::stall;
+# endif
 			reprap.GetSbcInterface().SetEmergencyPauseReason(ms.GetPauseRestorePoint().filePos, noFilePosition, reason);
 			reprap.GetSbcInterface().EventOccurred(true);
 		}
