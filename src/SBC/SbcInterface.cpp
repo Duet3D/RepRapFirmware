@@ -54,7 +54,7 @@ extern "C" [[noreturn]] void SBCTaskStart(void * pvParameters) noexcept
 SbcInterface::SbcInterface() noexcept : isConnected(false), numDisconnects(0), numTimeouts(0), numSbcTimeouts(0), lastTransferTime(0),
 	maxDelayBetweenTransfers(SbcTransferDelay), numMaxEvents(SbcEventsRequired),
 	burstModeWindow(SbcBurstModeWindow), burstModeDelay(SbcBurstModeDelay), burstModeStartTime(0),
-	delaying(false), numEvents(0), reportPause(false), reportPauseWritten(false), printAborted(false),
+	delaying(false), numEvents(0), disconnectScript(nullptr), disconnectScriptPending(false), reportPause(false), reportPauseWritten(false), printAborted(false),
 	codeBuffer(nullptr), rxPointer(0), txPointer(0), txEnd(0), sendBufferUpdate(true),
 #if SUPPORTS_SBC_OVER_USB
 	pendingUsbDevice(nullptr), usbDeviceIndex(0),
@@ -1754,6 +1754,9 @@ void SbcInterface::InvalidateResources() noexcept
 
 	// Turn off all the heaters
 	reprap.GetHeat().SwitchOffAll(true);
+
+	// The main task runs the disconnect script on the SBC channel, and only after the channels have been cleaned up above
+	disconnectScriptPending = true;
 }
 
 void SbcInterface::Diagnostics(const StringRef& reply) noexcept
@@ -1774,7 +1777,7 @@ void SbcInterface::Diagnostics(const StringRef& reply) noexcept
 #endif
 }
 
-GCodeResult SbcInterface::HandleM576(GCodeBuffer& gb, const StringRef& reply) noexcept
+GCodeResult SbcInterface::HandleM576(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
 {
 	if (gb.GetCommandFraction() == 1)
 	{
@@ -1800,6 +1803,32 @@ GCodeResult SbcInterface::HandleM576(GCodeBuffer& gb, const StringRef& reply) no
 		reply.copy("USB SBC mode not supported on this board");
 		return GCodeResult::error;
 #endif
+	}
+
+	if (gb.GetCommandFraction() == 2)
+	{
+		String<StringLength256> script;
+		bool seenScript = false;
+		gb.TryGetQuotedString('P', script.GetRef(), seenScript, true);
+		if (seenScript)
+		{
+			char *_ecv_array _ecv_null newScript = nullptr;
+			if (!script.IsEmpty())
+			{
+				newScript = new char[script.strlen() + 1];
+				strcpy(newScript, script.c_str());
+			}
+			ReplaceObject(disconnectScript, newScript);
+		}
+		else if (disconnectScript != nullptr)
+		{
+			reply.printf("SBC disconnect script \"%s\"", disconnectScript);
+		}
+		else
+		{
+			reply.copy("No SBC disconnect script set");
+		}
+		return GCodeResult::ok;
 	}
 
 	bool seen = false;
@@ -1872,6 +1901,12 @@ bool SbcInterface::FillBuffer(GCodeBuffer &gb) noexcept
 	{
 		// Don't process codes that are supposed to be suspended...
 		return false;
+	}
+
+	if (gb.GetChannel() == GCodeChannel::SBC && disconnectScriptPending.exchange(false) && disconnectScript != nullptr)
+	{
+		gb.PutAndDecode(disconnectScript);
+		return true;
 	}
 
 	bool gotCommand = false, needBuffer = false;

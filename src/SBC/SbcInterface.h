@@ -45,7 +45,7 @@ public:
 	bool IsConnected() const noexcept { return isConnected; }
 
 	void EventOccurred(bool timeCritical = false) noexcept;						// Called when a new event has happened. It can optionally start off a new transfer immediately
-	GCodeResult HandleM576(GCodeBuffer& gb, const StringRef& reply) noexcept;	// Set the SPI communication parameters
+	GCodeResult HandleM576(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);	// Set the SBC communication parameters or the disconnect script
 
 #if SUPPORTS_SBC_OVER_USB
 	void RequestUsbSwitch(SerialCDC *dev, unsigned int usbDevIndex) noexcept;	// Request a switch to USB transport (called from main task)
@@ -92,6 +92,9 @@ private:
 	uint32_t burstModeStartTime;								// millis() when burst mode was last (re)activated, 0 = inactive
 	std::atomic<bool> delaying;
 	std::atomic<uint32_t> numEvents;
+
+	char *_ecv_array null disconnectScript;						// the commands run when the connection to the SBC is lost, only accessed by the main task
+	std::atomic<bool> disconnectScriptPending;					// set by the SBC task when the connection is lost
 
 	GCodeFileInfo fileInfo;
 	FilePosition pauseFilePosition, pauseFilePosition2;
