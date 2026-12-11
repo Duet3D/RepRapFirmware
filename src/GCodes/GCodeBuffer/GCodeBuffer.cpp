@@ -473,11 +473,14 @@ bool GCodeBuffer::IsLaterThan(const GCodeBuffer& other) const noexcept
 	bool oursIsLater = false;
 	while (ourState != nullptr)
 	{
-		if (ourState->fpos > otherState->fpos)
+		// A state has no file position until its first command has been read, so a macro that has just been started counts as being at its beginning
+		const FilePosition ourPos = (ourState->fpos == noFilePosition) ? 0 : ourState->fpos;
+		const FilePosition otherPos = (otherState->fpos == noFilePosition) ? 0 : otherState->fpos;
+		if (ourPos > otherPos)
 		{
 			oursIsLater = true;
 		}
-		else if (ourState->fpos < otherState->fpos)
+		else if (ourPos < otherPos)
 		{
 			oursIsLater = false;
 		}

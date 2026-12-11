@@ -874,9 +874,13 @@ void SbcInterface::ExchangeData() noexcept
 				if (locker.IsAcquired())
 				{
 					// Note that we do not call StopPrint here or set any other variables; DSF already does that
-					reprap.GetGCodes().PauseSequenceAborted(*gb);	// don't get stuck in "pausing" if this abort tears down the pause sequence
+					const bool pauseCommitted = reprap.GetGCodes().PauseSequenceAborted(*gb);	// don't get stuck in "pausing" if this abort tears down the pause sequence
 					reprap.GetGCodes().AbortStateMachine(*gb);
 					gb->AbortFile(true);
+					if (pauseCommitted)
+					{
+						reprap.GetGCodes().UnlockAll(*gb);	// the discarded frame would have released the movement locks it took for the pause, and resuming needs them
+					}
 					gb->FileAbortSent();	// don't notify the SBC
 					gb->MacroFileClosedSent();	// DSF has dropped all its macro files, so a closal that has not gone out yet is void as well, as in GCodeBuffer::Reset
 					gb->SetFailedMacroPending(false);

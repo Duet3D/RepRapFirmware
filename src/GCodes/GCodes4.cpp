@@ -585,16 +585,20 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 	case GCodeState::filamentChangePause2:
 		if (LockAllMovementSystemsAndWaitForStandstill(gb))
 		{
-			reply.printf((gb.GetState() == GCodeState::filamentChangePause2) ? "Printing paused for filament change at" : "Printing paused at");
-			for (size_t axis = 0; axis < numVisibleAxes; ++axis)
+			// The print may have been cancelled while the pause macro was running, e.g. by M25.1 S1 in pause.g. Then there is nothing left to pause
+			if (pauseState == PauseState::pausing)
 			{
-				reply.catf(" %c%.1f", axisLetters[axis], (double)ms.GetPauseRestorePoint().moveCoords[axis]);
-			}
-			platform.MessageF(LogWarn, "%s\n", reply.c_str());
-			pauseState = PauseState::paused;
+				reply.printf((gb.GetState() == GCodeState::filamentChangePause2) ? "Printing paused for filament change at" : "Printing paused at");
+				for (size_t axis = 0; axis < numVisibleAxes; ++axis)
+				{
+					reply.catf(" %c%.1f", axisLetters[axis], (double)ms.GetPauseRestorePoint().moveCoords[axis]);
+				}
+				platform.MessageF(LogWarn, "%s\n", reply.c_str());
+				pauseState = PauseState::paused;
 #if HAS_SBC_INTERFACE
-			reportPause = reprap.UsingSbcInterface();
+				reportPause = reprap.UsingSbcInterface();
 #endif
+			}
 			gb.SetState(GCodeState::normal);
 		}
 		break;
@@ -602,10 +606,13 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 	case GCodeState::eventPausing2:
 		if (LockAllMovementSystemsAndWaitForStandstill(gb))
 		{
-			pauseState = PauseState::paused;
+			if (pauseState == PauseState::pausing)							// see above
+			{
+				pauseState = PauseState::paused;
 #if HAS_SBC_INTERFACE
-			reportPause = reprap.UsingSbcInterface();
+				reportPause = reprap.UsingSbcInterface();
 #endif
+			}
 			gb.SetState(GCodeState::finishedProcessingEvent);
 		}
 		break;
@@ -634,23 +641,17 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 					}
 				}
 
+				// Allocate the axes that this motion system may restore. Another motion system may have moved them during the pause, and allocating them updates our user coordinates.
+				// That overwrites the coordinates of all axes, so it must be complete before we set any of them
+				AxesBitmap axesToRestore;
 				for (size_t axis = 0; axis < numVisibleAxes; ++axis)
 				{
 					// We may restore this axis if this motion system owned it when we paused, or no other one did and either this motion system owns it now or this is motion system 0 and the axis is free
-					if (   (   axesOwnedAtPause.IsBitSet(axis)
-							|| (!axesOwnedByOthersAtPause.IsBitSet(axis) && (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis))))
-						   )
-						&& tempMs.currentUserPosition[axis] != tempMs.GetPauseRestorePoint().moveCoords[axis]
+					if (   axesOwnedAtPause.IsBitSet(axis)
+						|| (!axesOwnedByOthersAtPause.IsBitSet(axis) && (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis))))
 					   )
 					{
-						// This motion system may restore the position of this axis
-						if (axis == Z_AXIS && state == GCodeState::resuming1)
-						{
-							zPendingRestore = true;								// restore Z next time
-							continue;
-						}
-
-						if (!tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis))		// if we don't own the axis
+						if (!tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis))
 						{
 							try
 							{
@@ -658,11 +659,23 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 							}
 							catch (const GCodeException& exc)
 							{
-								continue;											// we failed to allocate the axis - should not happen
+								continue;											// the motion system that ran resume.g still owns the axis
 							}
 						}
+						axesToRestore.SetBit(axis);
+					}
+				}
 
-						// AllocateAxes updates the user coordinates, so we need to set them up here not earlier
+				for (size_t axis = 0; axis < numVisibleAxes; axis++)
+				{
+					if (axesToRestore.IsBitSet(axis) && tempMs.currentUserPosition[axis] != tempMs.GetPauseRestorePoint().moveCoords[axis])
+					{
+						if (axis == Z_AXIS && state == GCodeState::resuming1)
+						{
+							zPendingRestore = true;								// restore Z next time
+							continue;
+						}
+
 						tempMs.currentUserPosition[axis] = tempMs.GetPauseRestorePoint().moveCoords[axis];
 						if (move.IsAxisLinear(axis))
 						{

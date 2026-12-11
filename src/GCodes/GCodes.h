@@ -113,7 +113,7 @@ public:
 	bool QueueFileToPrint(const char *_ecv_array fileName, const StringRef& reply) noexcept;	// Open a file of G Codes to run
 #endif
 	void AbortPrint(GCodeBuffer& gb) noexcept;									// Cancel any print in progress
-	void PauseSequenceAborted(GCodeBuffer& gb) noexcept;						// Settle pauseState to paused if a pause sequence is aborted before it commits
+	bool PauseSequenceAborted(GCodeBuffer& gb) noexcept;						// Settle pauseState to paused if a pause sequence is aborted before it commits
 	void AbortStateMachine(GCodeBuffer& gb) noexcept;							// Clean up state machine side effects before aborting
 	void HandleM114(GCodeBuffer& gb, const StringRef& s) const noexcept;		// Write where we are into a string
 	bool DoingFileMacro() const noexcept;										// Is a macro file being processed by any input channel?
@@ -596,7 +596,9 @@ private:
 	void AllocateAxesDirectFromLetters(const GCodeBuffer& gb, MovementState& ms, ParameterLettersBitmap axLetters) THROWS(GCodeException);		// allocate axes by letter for a special move
 	void AllocateLogicalDrivesFromLetters(const GCodeBuffer& gb, MovementState& ms, ParameterLettersBitmap axLetters) THROWS(GCodeException);	// allocate drivers by letter for a raw motor move
 	bool IsAxisFree(unsigned int axis) const noexcept;														// test whether an axis is unowned
-	bool DoSync(GCodeBuffer& gb) noexcept;																	// sync with the other stream returning true if done, false if we need to wait for it
+	void SetPauseCoordinatesOfAxesNotOwned(MovementState& ms) noexcept;										// make the pause restore point hold the actual positions of the axes that the motion system does not own
+	bool SyncStreamsForPause(GCodeBuffer& gb) noexcept;													// sync the forked input streams at a pause command in the job file returning true if done
+	bool DoSync(GCodeBuffer& gb) noexcept;																// sync with the other stream returning true if done, false if we need to wait for it
 	bool SyncWith(GCodeBuffer& thisGb, const GCodeBuffer& otherGb) noexcept;								// synchronise motion systems
 #endif
 
@@ -674,6 +676,9 @@ private:
 	bool active;								// Live and running?
 	bool stopped;								// set after emergency stop has been executed
 	const char *_ecv_array null deferredPauseCommandPending;
+#if SUPPORT_ASYNC_MOVES
+	const GCodeBuffer *_ecv_null deferredPauseStreamWaiting;	// the forked input stream that already has the deferred pause command while the other one is still in its macro
+#endif
 	PauseState pauseState;						// whether the machine is running normally or is pausing, paused or resuming
 	bool runningConfigFile;						// We are running config.g during the startup process
 	bool doingToolChange;						// We are running tool change macros

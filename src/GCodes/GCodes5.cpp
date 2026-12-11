@@ -126,8 +126,16 @@ GCodeResult GCodes::SelectMovementQueue(GCodeBuffer& gb, const StringRef& reply)
 {
 	if (gb.Seen('P'))
 	{
-		UnlockMovement(gb);							// in case we are in a macro - avoid unlocking the wrong movement system later
 		const MovementSystemNumber queueNumber = gb.GetLimitedUIValue('P', ARRAY_SIZE(moveStates));
+
+		// A forked input stream skips the commands for the other motion system, so it could read far ahead while moves of its own are still queued.
+		// A pause would then take it back to those moves with the modal state of the place it had reached, so let its own moves finish first
+		if (!gb.ExecutingAll() && gb.Executing() && queueNumber != gb.GetOwnQueueNumber() && !LockMovementSystemAndWaitForStandstill(gb, gb.GetOwnQueueNumber()))
+		{
+			return GCodeResult::notFinished;
+		}
+
+		UnlockMovement(gb);							// in case we are in a macro - avoid unlocking the wrong movement system later
 		gb.SetActiveQueueNumber(queueNumber);
 		if (queueNumber + 1 > numMotionSystemsUsed)
 		{
