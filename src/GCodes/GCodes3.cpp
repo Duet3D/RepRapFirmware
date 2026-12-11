@@ -446,7 +446,7 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 	AxesBitmap axesToUpdate;
 #endif
 
-	const AxisWrapType newAxesType = (gb.Seen('R')) ? (AxisWrapType)gb.GetLimitedUIValue('R', (unsigned int)AxisWrapType::undefined) : AxisWrapType::undefined;
+	const AxisType newAxesType = (gb.Seen('R')) ? (AxisType)gb.GetLimitedUIValue('R', (unsigned int)AxisType::undefined) : AxisType::undefined;
 	const bool seenS = gb.Seen('S');
 	const bool newAxesAreNistRotational = seenS && gb.GetLimitedUIValue('S', 2) == 1;
 	Move& move = reprap.GetMove();
@@ -512,19 +512,19 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 				if (drive == numTotalAxes)
 				{
 					// We are creating a new axis
-					axisLetters[drive] = c;								// assign the drive to this drive letter
-					allAxisLetters.SetBit((c >= 'a') ? c - ('a' - 26) : c - 'A');	// update the map of all parameters that can be axis letters
-					const AxisWrapType wrapType = (newAxesType != AxisWrapType::undefined) ? newAxesType
-													: (c >= 'A' && c <= 'D') ? AxisWrapType::wrapAt360			// default A thru D to rotational but not continuous
-														: AxisWrapType::noWrap;									// default other axes to linear
-					const bool isNistRotational = (seenS) ? newAxesAreNistRotational : wrapType != AxisWrapType::noWrap;
-					move.SetAxisType(drive, wrapType, isNistRotational);
+					axisLetters[drive] = c;																	// assign the drive to this drive letter
+					allAxisLetters.SetBit((c >= 'a') ? c - ('a' - 26) : c - 'A');							// update the map of all parameters that can be axis letters
+					const AxisType axisType = (newAxesType != AxisType::undefined) ? newAxesType
+													: (c >= 'A' && c <= 'D') ? AxisType::rotationalNoWrap	// default A thru D to rotational but not wrapping
+														: AxisType::linear;									// default other axes to linear
+					const bool isNistRotational = (seenS) ? newAxesAreNistRotational : axisType != AxisType::linear;
+					move.SetAxisType(drive, axisType, isNistRotational);
 					++numTotalAxes;
 					if (numTotalAxes + numExtruders > MaxAxesPlusExtruders)
 					{
 						--numExtruders;
 					}
-					numVisibleAxes = numTotalAxes;						// assume any new axes are visible unless there is a P parameter
+					numVisibleAxes = numTotalAxes;															// assume any new axes are visible unless there is a P parameter
 
 					// Set the initial coordinates of the new drive
 					float initialCoords[MaxAxes];
@@ -613,20 +613,18 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 	{
 		reply.cat(' ');
 		const AxisDriversConfig& axisConfig = move.GetAxisDriversConfig(axis);
-		if (move.IsAxisRotational(axis))
+		if (move.IsAxisNistRotational(axis))
 		{
 			reply.cat("(r)");
 		}
-		if (move.IsAxisContinuous(axis))
+		if (move.IsAxisWrapping(axis))
 		{
-			reply.cat("(c)");
+			reply.cat("(w)");
 		}
-#if 0	// shortcut axes not implemented yet
-		if (move.IsAxisShortcutAllowed(axis))
+		if (move.IsAxisSignedPath(axis))
 		{
 			reply.cat("(s)");
 		}
-#endif
 
 		char c1 = axisLetters[axis];
 		for (size_t i = 0; i < axisConfig.numDrivers; ++i)

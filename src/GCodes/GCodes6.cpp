@@ -744,7 +744,7 @@ GCodeResult GCodes::ProbeTool(GCodeBuffer& gb, const StringRef& reply) THROWS(GC
 
 	// Get the feed rate and axis
 	m585Settings.axisNumber = FindAxisLetter(gb);
-	const bool rotational = reprap.GetMove().IsAxisRotational(m585Settings.axisNumber);
+	const bool rotational = reprap.GetMove().IsAxisNistRotational(m585Settings.axisNumber);
 	m585Settings.offset = (rotational) ? gb.GetFValue() : gb.GetDistance();
 
 	gb.MustSee(feedrateLetter);
@@ -832,8 +832,8 @@ bool GCodes::SetupM585ProbingMove(GCodeBuffer& gb) noexcept
 	ms.raw.checkEndstops = true;
 	ms.raw.canPauseAfter = false;
 	zProbeTriggered = false;
-	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisLinear(m585Settings.axisNumber);
-	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisRotational(m585Settings.axisNumber);
+	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisNistLinear(m585Settings.axisNumber);
+	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisNistRotational(m585Settings.axisNumber);
 	NewSingleSegmentMoveAvailable(ms);
 	return true;
 }
@@ -854,7 +854,7 @@ GCodeResult GCodes::FindCenterOfCavity(GCodeBuffer& gb, const StringRef& reply) 
 
 	// Get the feed rate, backoff distance, and axis
 	m675Settings.axisNumber = FindAxisLetter(gb);
-	const bool rotational = reprap.GetMove().IsAxisRotational(m675Settings.axisNumber);
+	const bool rotational = reprap.GetMove().IsAxisNistRotational(m675Settings.axisNumber);
 	gb.MustSee(feedrateLetter);
 	m675Settings.feedRate = gb.LatestMachineState().feedRate = gb.ConvertSpeed(gb.GetFValue(), !rotational);		// don't apply the speed factor to homing and other special moves
 	m675Settings.backoffDistance = gb.Seen('R') ? ((rotational) ? gb.GetFValue() : gb.GetDistance()) : 5.0;
@@ -896,8 +896,8 @@ bool GCodes::SetupM675ProbingMove(GCodeBuffer& gb, bool towardsMin) noexcept
 	ms.raw.checkEndstops = true;
 	ms.raw.canPauseAfter = false;
 	zProbeTriggered = false;
-	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisLinear(m675Settings.axisNumber);
-	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisRotational(m675Settings.axisNumber);
+	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisNistLinear(m675Settings.axisNumber);
+	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisNistRotational(m675Settings.axisNumber);
 	NewSingleSegmentMoveAvailable(ms);						// kick off the move
 	return true;
 }
@@ -910,8 +910,8 @@ void GCodes::SetupM675BackoffMove(GCodeBuffer& gb, float position) noexcept
 	ms.raw.coords[m675Settings.axisNumber] = position;
 	ms.raw.feedRate = m675Settings.feedRate;
 	ms.raw.canPauseAfter = false;
-	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisLinear(m675Settings.axisNumber);
-	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisRotational(m675Settings.axisNumber);
+	ms.raw.linearAxesMentioned = reprap.GetMove().IsAxisNistLinear(m675Settings.axisNumber);
+	ms.raw.rotationalAxesMentioned = reprap.GetMove().IsAxisNistRotational(m675Settings.axisNumber);
 	NewSingleSegmentMoveAvailable(ms);
 }
 

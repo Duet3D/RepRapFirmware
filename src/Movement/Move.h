@@ -73,15 +73,48 @@ struct AxisDriversConfig
 	DriverId driverNumbers[MaxDriversPerAxis];		// The driver numbers assigned - only the first numDrivers are meaningful
 };
 
+// A note rotational axes
+// The only type of rotational axis supported by the NIST standard is one that behaves as follows (see NIST 2.1.2.2):
+//
+/* The rotational axes are measured in degrees as wrapped linear axes in which the direction of
+positive rotation is counterclockwise when viewed from the positive end of the corresponding X,
+Y, or Z-axis. By “wrapped linear axis,” we mean one on which the angular position increases
+without limit (goes towards plus infinity) as the axis turns counterclockwise and deceases without
+limit (goes towards minus infinity) as the axis turns clockwise. Wrapped linear axes are used
+regardless of whether or not there is a mechanical limit on rotation.*/
+//
+// The above definition means that rotational axes behave exactly the same as linear axes EXCEPT in how
+// the feedrate in a movement command is interpreted. See NIST 2.1.2.5. Therefore we need to distinguish
+// between NIST-style (i.e. non-wrapping) rotational axes only for the purpose of feedrate interpretation.
+//
+// NIST defines axes XYZ and linear and ABC as rotational. RRF defines XYZ as linear, but additional axes
+// may be created as either linear or rotational, with ABCD defaulting to rotational if not specified.
+
+// RRF 3.7.1 and earlier support only linear axes and NIST-style rotational axes. However, it allows
+// the user to define separately whether an axis is considered rotational, and whether feedrate interpretation
+// should treat it as linear or rotational. This distinction was redundant because NIST-style rotational axes
+// behave the same as linear axes except with regard to feedrate interpretation.
+//
+// RRF 3.7.2 and later support wrapped rotational axes. These are axes in which the positions are reported
+// modulo 360 degrees. For such axes, it further allows a choice in how G0/G1 moves with absolute move
+// coordinates are interpreted with regard to the move direction. One option is to take the shortest path
+// to the required position. The other option is to take the sign of the required end position as indicating
+// the direction of movement. In both cases, after movement the end position will be taken modulo 360 degrees
+// to give the reported endpoint and the starting position of the following move.
+//
+// The number of microsteps per complete rotation may not be an integer, therefore we cannot perform the
+// module 360 degree wrapping at the microstep level. Nevertheless we need to wrap the number of microsteps
+// at some point so that we can exceed 2^31 microsteps in either direction, and to prevent the conversion of
+// microstep position to angle losing precision if we calculate it using single precision maths.
+
 // Type of an axis. The values must correspond to values of the R parameter in the M584 command.
-enum class AxisWrapType : uint8_t
+enum class AxisType : uint8_t
 {
-	noWrap = 0,						// axis does not wrap
-	wrapAt360,						// axis wraps, actual position are modulo 360deg
-#if 0	// shortcut axes not implemented yet
-	wrapWithShortcut,				// axis wraps, G0 moves are allowed to take the shortest direction
-#endif
-	undefined						// this one must be last
+	linear = 0,										// standard linear axis
+	rotationalNoWrap,								// NIST-style rotational axis
+	rotationalWrappedShortestPath,					// wrapping rotational axis, shortest path taken
+	rotationalWrappedSignedPath,					// wrapping rotational axis, sign of endpoint determines direction taken
+	undefined										// this one must be last - used as a limit+1 on the value and to indicate that a default axis type must be used
 };
 
 #if SUPPORT_NONLINEAR_EXTRUSION
@@ -195,20 +228,18 @@ public:
 	uint32_t GetBacklashCorrectionDistanceFactor() const noexcept { return backlashCorrectionDistanceFactor; }
 	int32_t GetCurrentBacklashSteps(size_t drive) const noexcept { return (drive < MaxAxes) ? currentBacklashSteps[drive] : 0; }
 
-	inline AxesBitmap GetLinearAxes() const noexcept { return linearAxes; }
-	inline AxesBitmap GetRotationalAxes() const noexcept { return rotationalAxes; }
-	inline bool IsAxisLinear(size_t axis) const noexcept { return linearAxes.IsBitSet(axis); }
-	inline bool IsAxisRotational(size_t axis) const noexcept { return rotationalAxes.IsBitSet(axis); }
-	inline bool IsAxisContinuous(size_t axis) const noexcept { return continuousAxes.IsBitSet(axis); }
-#if 0	// shortcut axes not implemented yet
-	inline bool IsAxisShortcutAllowed(size_t axis) const noexcept { return shortcutAxes.IsBitSet(axis); }
-#endif
+	inline AxesBitmap GetNistLinearAxes() const noexcept { return nistLinearAxes; }
+	inline AxesBitmap GetNistRotationalAxes() const noexcept { return nistRotationalAxes; }
+	inline bool IsAxisNistLinear(size_t axis) const noexcept { return nistLinearAxes.IsBitSet(axis); }
+	inline bool IsAxisWrapping(size_t axis) const noexcept { return wrappingAxes.IsBitSet(axis); }
+	inline bool IsAxisSignedPath(size_t axis) const noexcept { return signedPathAxes.IsBitSet(axis); }
+	inline bool IsAxisNistRotational(size_t axis) const noexcept { return nistRotationalAxes.IsBitSet(axis); }
 
 #if HAS_STALL_DETECT || SUPPORT_CAN_EXPANSION
 	GCodeResult ConfigureStallDetection(GCodeBuffer& gb, const StringRef& reply, OutputBuffer *_ecv_null & buf) THROWS(GCodeException);
 #endif
 
-	void SetAxisType(size_t axis, AxisWrapType wrapType, bool isNistRotational) noexcept;
+	void SetAxisType(size_t axis, AxisType axisType, bool isNistRotational) noexcept;
 
 	const AxisDriversConfig& GetAxisDriversConfig(size_t axis) const noexcept
 		pre(axis < MaxAxes)
@@ -764,12 +795,10 @@ private:
 #endif
 
 	AxisDriversConfig axisDrivers[MaxAxes];					// the driver numbers assigned to each axis
-	AxesBitmap linearAxes;									// axes that behave like linear axes w.r.t. feedrate handling
-	AxesBitmap rotationalAxes;								// axes that behave like rotational axes w.r.t. feedrate handling
-	AxesBitmap continuousAxes;								// axes that wrap modulo 360
-#if 0	// shortcut axes not implemented yet
-	AxesBitmap shortcutAxes;								// axes that wrap modulo 360 and for which G0 may choose the shortest direction
-#endif
+	AxesBitmap nistLinearAxes;								// axes that behave like linear axes w.r.t. feedrate handling
+	AxesBitmap nistRotationalAxes;							// axes that behave like rotational axes w.r.t. feedrate handling
+	AxesBitmap wrappingAxes;								// axes that wrap modulo 360
+	AxesBitmap signedPathAxes;								// axes that wrap modulo 360 and take the sign of the final position to be the movement direction
 
 	// Axes and endstops
 	float axisMaxima[MaxAxes];

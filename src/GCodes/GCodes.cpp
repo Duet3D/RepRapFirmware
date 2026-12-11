@@ -2475,7 +2475,7 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 
 			axesMentioned.SetBit(axis);
 			float moveArg;
-			if (move.IsAxisRotational(axis))
+			if (move.IsAxisNistRotational(axis))
 			{
 				ms.raw.rotationalAxesMentioned = true;
 				moveArg = gb.GetFValue();
@@ -3087,7 +3087,7 @@ bool GCodes::DoArcMove(GCodeBuffer& gb, bool clockwise) THROWS(GCodeException)
 		{
 			axesMentioned.SetBit(axis);
 			float moveArg;
-			if (reprap.GetMove().IsAxisRotational(axis))
+			if (reprap.GetMove().IsAxisNistRotational(axis))
 			{
 				ms.raw.rotationalAxesMentioned = true;
 				moveArg = gb.GetFValue();

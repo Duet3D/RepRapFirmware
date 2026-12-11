@@ -664,11 +664,11 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 
 						// AllocateAxes updates the user coordinates, so we need to set them up here not earlier
 						tempMs.currentUserPosition[axis] = tempMs.GetPauseRestorePoint().moveCoords[axis];
-						if (move.IsAxisLinear(axis))
+						if (move.IsAxisNistLinear(axis))
 						{
 							tempMs.raw.linearAxesMentioned = true;
 						}
-						else if (move.IsAxisRotational(axis))
+						else if (move.IsAxisNistRotational(axis))
 						{
 							tempMs.raw.rotationalAxesMentioned = true;
 						}
@@ -1246,8 +1246,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 					ms.raw.coords[axis1Num] = grid.GetCoordinate(1, gridAxis1Index) - zp->GetOffset(axis1Num);
 					ms.raw.coords[Z_AXIS] = zp->GetScanningHeight();
 					ms.raw.feedRate = zp->GetScanningSpeed();
-					ms.raw.linearAxesMentioned = move.IsAxisLinear(axis0Num);
-					ms.raw.rotationalAxesMentioned = move.IsAxisRotational(axis0Num);
+					ms.raw.linearAxesMentioned = move.IsAxisNistLinear(axis0Num);
+					ms.raw.rotationalAxesMentioned = move.IsAxisNistRotational(axis0Num);
 					ms.raw.scanningProbeMove = true;
 
 					// Adjust the axis 0 index so that the laser task will store the reading at the correct location in the grid

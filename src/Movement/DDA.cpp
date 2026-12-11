@@ -321,7 +321,7 @@ MovementError DDA::InitStandardMove(DDARing& ring, const RawMove &nextMove, bool
 				directionVector[axisOrDrive] = positionDelta;
 				if (positionDelta != 0.0)
 				{
-					if (move.IsAxisRotational(axisOrDrive))
+					if (move.IsAxisNistRotational(axisOrDrive))
 					{
 						if (nextMove.rotationalAxesMentioned)
 						{
@@ -371,7 +371,7 @@ MovementError DDA::InitStandardMove(DDARing& ring, const RawMove &nextMove, bool
 				directionVector[drive] = (float)delta/move.DriveStepsPerMm(drive);
 				if (delta != 0)
 				{
-					if (move.IsAxisRotational(drive))
+					if (move.IsAxisNistRotational(drive))
 					{
 						rotationalAxesMoving = true;
 					}
@@ -516,7 +516,7 @@ MovementError DDA::InitStandardMove(DDARing& ring, const RawMove &nextMove, bool
 		// This means that the user gets the feed rate that he asked for. It also makes the delta calculations simpler.
 		// First do the bed tilt compensation for deltas.
 		directionVector[Z_AXIS] += (directionVector[X_AXIS] * k.GetTiltCorrection(X_AXIS)) + (directionVector[Y_AXIS] * k.GetTiltCorrection(Y_AXIS));
-		totalDistance = NormaliseLinearMotion(move.GetLinearAxes());
+		totalDistance = NormaliseLinearMotion(move.GetNistLinearAxes());
 #if SUPPORT_3RD_ORDER
 		movementRatio = (extrudersMoving) ? totalExtrusion/totalDistance : 1.0;
 #endif
@@ -524,7 +524,7 @@ MovementError DDA::InitStandardMove(DDARing& ring, const RawMove &nextMove, bool
 	else if (rotationalAxesMoving)
 	{
 		// Some axes are moving, but not linear axes. Normalise the movement to the vector sum of the axes that are moving.
-		totalDistance = Normalise(directionVector, move.GetRotationalAxes());
+		totalDistance = Normalise(directionVector, move.GetNistRotationalAxes());
 #if SUPPORT_3RD_ORDER
 		movementRatio = (extrudersMoving) ? totalExtrusion/totalDistance : 1.0;
 #endif
@@ -927,7 +927,7 @@ float DDA::AdvanceBabyStepping(DDARing& ring, size_t axis, float amount) noexcep
 			const float maxBabySteppingAmount = cdda->totalDistance * min<float>(0.1, 0.5 * move.GetMaxInstantDv(Z_AXIS)/cdda->topSpeed);
 			const float babySteppingToDo = constrain<float>(amount, -maxBabySteppingAmount, maxBabySteppingAmount);
 			cdda->directionVector[Z_AXIS] += babySteppingToDo/cdda->totalDistance;
-			cdda->totalDistance *= cdda->NormaliseLinearMotion(move.GetLinearAxes());
+			cdda->totalDistance *= cdda->NormaliseLinearMotion(move.GetNistLinearAxes());
 			cdda->RecalculateMove(ring);
 			babySteppingDone += babySteppingToDo;
 			amount -= babySteppingToDo;

@@ -551,7 +551,7 @@ void Move::Init() noexcept
 		axisDrivers[axis].driverNumbers[0].SetLocal(driver);
 		dms[axis].driversNormallyUsed = StepPins::CalcDriverBitmap(driver);	// overwrite the default value set up earlier
 	}
-	linearAxes = AxesBitmap::MakeLowestNBits(3);				// XYZ axes are linear
+	nistLinearAxes = AxesBitmap::MakeLowestNBits(3);				// XYZ axes are linear
 
 	for (size_t axis = MinAxes; axis < MaxAxes; ++axis)
 	{
@@ -3473,29 +3473,29 @@ void Move::SetAxisDriversConfig(size_t axis, size_t numValues, const DriverId dr
 }
 
 // Set the characteristics of an axis
-void Move::SetAxisType(size_t axis, AxisWrapType wrapType, bool isNistRotational) noexcept
+void Move::SetAxisType(size_t axis, AxisType axisType, bool isNistRotational) noexcept
 {
 	if (isNistRotational)
 	{
-		rotationalAxes.SetBit(axis);
+		nistRotationalAxes.SetBit(axis);
 	}
 	else
 	{
-		linearAxes.SetBit(axis);
+		nistLinearAxes.SetBit(axis);
 	}
 
-	switch (wrapType)
+	switch (axisType)
 	{
-#if 0	// shortcut axes not implemented yet
-	case AxisWrapType::wrapWithShortcut:
-		shortcutAxes.SetBit(axis);
-		[[fallthrough]];
-#endif
-	case AxisWrapType::wrapAt360:
-		continuousAxes.SetBit(axis);
+	default:
 		break;
 
-	default:
+	case AxisType::rotationalWrappedShortestPath:
+		wrappingAxes.SetBit(axis);
+		break;
+
+	case AxisType::rotationalWrappedSignedPath:
+		wrappingAxes.SetBit(axis);
+		signedPathAxes.SetBit(axis);
 		break;
 	}
 }

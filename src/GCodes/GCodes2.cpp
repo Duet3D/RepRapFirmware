@@ -3018,8 +3018,8 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 							// The pipeline is empty, so execute the babystepping move immediately if it is safe to do
 							SetMoveBufferDefaults(ms);
 							ms.raw.feedRate = ConvertSpeedFromMmPerMin(DefaultFeedRate);
-							ms.raw.linearAxesMentioned = axesMentioned.Intersects(reprap.GetMove().GetLinearAxes());
-							ms.raw.rotationalAxesMentioned = axesMentioned.Intersects(reprap.GetMove().GetRotationalAxes());
+							ms.raw.linearAxesMentioned = axesMentioned.Intersects(reprap.GetMove().GetNistLinearAxes());
+							ms.raw.rotationalAxesMentioned = axesMentioned.Intersects(reprap.GetMove().GetNistRotationalAxes());
 							NewSingleSegmentMoveAvailable(ms);
 						}
 					}
@@ -4365,7 +4365,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 						SetMoveBufferDefaults(ms);
 						if (axisToUse != 0)
 						{
-							if (!reprap.GetMove().IsAxisRotational(axisToUse))
+							if (!reprap.GetMove().IsAxisNistRotational(axisToUse))
 							{
 								reply.printf("%c axis is not rotary", axisLetters[axisToUse]);
 								result = GCodeResult::error;
