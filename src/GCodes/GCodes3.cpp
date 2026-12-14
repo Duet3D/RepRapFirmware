@@ -33,7 +33,7 @@
 # include <ClosedLoop/ClosedLoop.h>
 #endif
 
-#if defined(I2C_IFACE) && (SAM4S || SAM4E)
+#if defined(I2C_IFACE) && SAM4E
 # include <Wire.h>
 #endif
 

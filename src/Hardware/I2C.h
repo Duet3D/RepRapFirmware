@@ -12,7 +12,7 @@
 #include <Platform/Tasks.h>
 
 #ifdef I2C_IFACE
-# if SAM4S || SAM4E			// these boards use the legacy TWI-based Wire driver; all other boards use SharedI2CMaster
+# if SAM4E			// these boards use the legacy TWI-based Wire driver; all other boards use SharedI2CMaster
 #  include <Devices.h>
 #  include "Wire.h"
 # else
@@ -30,7 +30,7 @@ namespace I2C
 
 #ifdef I2C_IFACE
 
-# if SAM4S || SAM4E
+# if SAM4E
 
 	uint32_t statusWaitFunc(Twi *twi, uint32_t bitsToWaitFor) noexcept;
 

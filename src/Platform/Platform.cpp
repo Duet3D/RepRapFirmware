@@ -54,7 +54,7 @@
 # include <Comms/PanelDueUpdater.h>
 #endif
 
-#if SAM4E || SAM4S || SAME70
+#if SAM4E || SAME70
 # include <AnalogIn.h>
 # include <DmacManager.h>
 # include <pmc/pmc.h>
@@ -610,7 +610,7 @@ void Platform::Init() noexcept
 	TemperatureCalibrationInit();
 # else
 	filteredAdcChannels[CpuTempFilterIndex] =
-#if SAM4E || SAM4S || SAME70
+#if SAM4E || SAME70
 			LegacyAnalogIn::
 #endif
 			GetTemperatureAdcChannel();
@@ -1139,7 +1139,7 @@ float Platform::GetCpuTemperature() const noexcept
 	return (float)result/16 + mcuTemperatureAdjust;
 #else
 	const float voltage = (float)adcFilters[CpuTempFilterIndex].GetSum() * (3.3/(float)((1u << AnalogIn::AdcBits) * ThermistorAverageReadings));
-# if SAM4E || SAM4S
+# if SAM4E
 	return (voltage - 1.44) * (1000.0/4.7) + 27.0 + mcuTemperatureAdjust;			// accuracy at 27C is +/-13C
 # elif SAME70
 	return (voltage - 0.72) * (1000.0/2.33) + 25.0 + mcuTemperatureAdjust;			// accuracy at 25C is +/-34C
@@ -1225,10 +1225,8 @@ void Platform::InitialiseInterrupts() noexcept
 	SetInterruptPriority(USB_0_IRQn, 4, NvicPriorityUSB);				// SAME5x USB has 4 contiguous IRQ numbers
 #elif SAME70
 	NVIC_SetPriority(USBHS_IRQn, NvicPriorityUSB);
-#elif SAM4E || SAM4S
+#elif SAM4E
 	NVIC_SetPriority(UDP_IRQn, NvicPriorityUSB);
-#elif SAM3XA
-	NVIC_SetPriority(UOTGHS_IRQn, NvicPriorityUSB);
 #else
 # error Unsupported processor
 #endif
@@ -1406,7 +1404,7 @@ void Platform::Diagnostics(unsigned int part, const StringRef& reply) noexcept
 
 #ifdef I2C_IFACE
 		{
-# if SAM4S || SAM4E
+# if SAM4E
 			const TwoWire::ErrorCounts errs = I2C_IFACE.GetErrorCounts(true);
 			reply.lcatf("I2C nak errors %" PRIu32 ", send timeouts %" PRIu32 ", receive timeouts %" PRIu32 ", finishTimeouts %" PRIu32 ", resets %" PRIu32 ", bus recoveries %" PRIu32,
 				errs.naks, errs.sendTimeouts, errs.recvTimeouts, errs.finishTimeouts, errs.resets, errs.recoveries);

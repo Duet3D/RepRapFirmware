@@ -16,17 +16,12 @@
 #  else
 #   error Unknown platform
 #  endif
-# elif defined(PCCB)
-#  define PLATFORM Pccb
 # elif defined(DUET3MINI_V04)
 #  define DUET3MINI		1
 #  define PLATFORM Duet3Mini
 # elif defined(INDX)
 #  define DUET3MINI		1
 #  define PLATFORM Duet3_INDX
-# elif defined(FMDC_V03)
-#  define DUET3MINI		1
-#  define PLATFORM FMDC
 # else
 #  error Unknown platform
 # endif
@@ -314,7 +309,7 @@ constexpr size_t NumAuxChannels = NumSerialChannels - FirstAuxChannel;
 #endif
 
 // We must define MCU_HAS_UNIQUE_ID as either 0 or 1 so we can use it in maths
-#if SAM4E || SAM4S || SAME70 || SAME5x
+#if SAM4E || SAME70 || SAME5x
 # define MCU_HAS_UNIQUE_ID		1
 #else
 # define MCU_HAS_UNIQUE_ID		0
