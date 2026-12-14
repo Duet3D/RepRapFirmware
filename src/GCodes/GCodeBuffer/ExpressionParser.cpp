@@ -840,6 +840,7 @@ float ExpressionParser::ParseFloat() THROWS(GCodeException)
 {
 	ExpressionValue val = Parse();
 	ConvertToFloat(val, true);
+	CheckFinite(val.fVal);
 	return val.fVal;
 }
 
@@ -956,7 +957,7 @@ void ExpressionParser::ParseArray(size_t& length, function_ref<void(ExpressionVa
 // This is called when we expect a non-empty float array parameter and we have encountered (but not skipped) '{'
 void ExpressionParser::ParseFloatArray(float arr[], size_t& length) THROWS(GCodeException)
 {
-	ParseArray(length, [this, &arr](ExpressionValue& ev, size_t index) { ConvertToFloat(ev, true); arr[index] = ev.fVal; });
+	ParseArray(length, [this, &arr](ExpressionValue& ev, size_t index) { ConvertToFloat(ev, true); CheckFinite(ev.fVal); arr[index] = ev.fVal; });
 }
 
 void ExpressionParser::ParseIntArray(int32_t arr[], size_t& length) THROWS(GCodeException)
@@ -1451,6 +1452,15 @@ void ExpressionParser::BalanceTypes(ExpressionValue& val1, ExpressionValue& val2
 		}
 		val1.SetInt(0);
 		val2.SetInt(0);
+	}
+}
+
+// Check a result that is about to be used as a command parameter. Expressions themselves may yield infinity or NaN, see the isnan function
+void ExpressionParser::CheckFinite(float val) const THROWS(GCodeException)
+{
+	if (!std::isfinite(val))
+	{
+		ThrowParseException("expression result is not a finite number");
 	}
 }
 

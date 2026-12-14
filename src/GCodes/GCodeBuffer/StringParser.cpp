@@ -16,6 +16,7 @@
 #include <Platform/RepRap.h>
 #include <Platform/Tasks.h>
 #include <Networking/NetworkDefs.h>
+#include <General/NumericConverter.h>
 
 // Replace the default definition of THROW_INTERNAL_ERROR by one that gives line information
 #undef THROW_INTERNAL_ERROR
@@ -272,7 +273,8 @@ bool StringParser::Put(char c) noexcept
 			AddToChecksum(c);
 			if (c == ')')
 			{
-				gb.bufferState = GCodeBufferState::parsingGCode;
+				// White space after a comment at the start of the line must not be stored, because the command has to start at the beginning of the buffer
+				gb.bufferState = (gcodeLineEnd == 0) ? GCodeBufferState::parsingWhitespace : GCodeBufferState::parsingGCode;
 			}
 			break;
 
@@ -1008,6 +1010,7 @@ void StringParser::DecodeCommand() noexcept
 	commandFraction = -1;
 	if (cl == 'G' || cl == 'M' || cl == 'T')
 	{
+		bool validNumber = true;
 		commandLetter = cl;
 		hasCommandNumber = false;
 		commandNumber = -1;
@@ -1031,7 +1034,14 @@ void StringParser::DecodeCommand() noexcept
 				commandNumber = 0;
 				do
 				{
-					commandNumber = (10 * commandNumber) + (gb.buffer[parameterStart] - '0');
+					if (commandNumber > (std::numeric_limits<int>::max() - 9) / 10)
+					{
+						validNumber = false;
+					}
+					else
+					{
+						commandNumber = (10 * commandNumber) + (gb.buffer[parameterStart] - '0');
+					}
 					++parameterStart;
 				}
 				while (isDigit(gb.buffer[parameterStart]));
@@ -1048,18 +1058,35 @@ void StringParser::DecodeCommand() noexcept
 					{
 						commandFraction = gb.buffer[parameterStart] - '0';
 						++parameterStart;
+
+						// The command number is a real number with one decimal place as in the NIST standard, so G28.10 is G28.1 but G0.001 is not G0
+						while (gb.buffer[parameterStart] == '0')
+						{
+							parameterStart++;
+						}
+						if (isDigit(gb.buffer[parameterStart]))
+						{
+							validNumber = false;
+						}
 					}
 				}
 			}
 		}
 
-		// Skip any whitespace after the command letter/number. This speeds up searching for parameters and is assumed by GetUnprecedentedString.
-		while (parameterStart < gcodeLineEnd && (gb.buffer[parameterStart] == ' ' || gb.buffer[parameterStart] == '\t'))
+		if (validNumber)
 		{
-			++parameterStart;
-		}
+			// Skip any whitespace after the command letter/number. This speeds up searching for parameters and is assumed by GetUnprecedentedString.
+			while (parameterStart < gcodeLineEnd && (gb.buffer[parameterStart] == ' ' || gb.buffer[parameterStart] == '\t'))
+			{
+				++parameterStart;
+			}
 
-		FindParameters();
+			FindParameters();
+		}
+		else
+		{
+			SetBadCommand('?');							// not the command letter, because a T command needs no number
+		}
 	}
 	else if (cl == ';')
 	{
@@ -1087,13 +1114,7 @@ void StringParser::DecodeCommand() noexcept
 	}
 	else
 	{
-		// Bad command
-		commandLetter = cl;
-		hasCommandNumber = false;
-		commandNumber = -1;
-		commandFraction = -1;
-		parameterStart = commandStart;
-		commandEnd = gcodeLineEnd;
+		SetBadCommand(cl);
 	}
 
 	if (hadLineNumber)
@@ -1105,6 +1126,17 @@ void StringParser::DecodeCommand() noexcept
 		gb.ClearExplicitLineNumber();
 	}
 	gb.bufferState = GCodeBufferState::ready;
+}
+
+// Flag the rest of the line as a command that cannot be executed
+void StringParser::SetBadCommand(char letter) noexcept
+{
+	commandLetter = letter;
+	hasCommandNumber = false;
+	commandNumber = -1;
+	commandFraction = -1;
+	parameterStart = commandStart;
+	commandEnd = gcodeLineEnd;
 }
 
 // Restore the modal G0/G1/G2/G3 motion command after a pause/resume file rewind. A negative value means the modal
@@ -2061,6 +2093,14 @@ float StringParser::ReadFloatValue() THROWS(GCodeException)
 	const char *_ecv_array endptr;
 	const float rslt = SafeStrtof(gb.buffer + readPointer, &endptr);
 	CheckNumberFound(endptr);
+	if (!std::isfinite(rslt))
+	{
+		throw ConstructParseException("value out of range");
+	}
+	if (gb.buffer[readPointer] == '.')
+	{
+		throw ConstructParseException("number has more than one decimal point");
+	}
 	return rslt;
 }
 
@@ -2075,10 +2115,15 @@ uint32_t StringParser::ReadUIValue() THROWS(GCodeException)
 	}
 
 	// Allow "0xNNNN" or "xNNNN" where NNNN are hex digits. We could stop supporting this because we already support {0xNNNN}.
-	const char *_ecv_array endptr;
-	const uint32_t rslt = StrToU32(gb.buffer + readPointer, &endptr);
-	CheckNumberFound(endptr);
-	return rslt;
+	// StrToU32 saturates when the number is too large, which cannot be told from the largest value, so use the converter directly
+	NumericConverter conv;
+	const char *_ecv_array p = gb.buffer + readPointer;
+	CheckNumberFound(conv.Accumulate(*p, NumericConverter::AcceptOnlyUnsignedDecimal, [&p]() noexcept -> char { p++; return *p; }) ? p : gb.buffer + readPointer);
+	if (!conv.FitsInUint32())
+	{
+		throw ConstructParseException("value out of range");
+	}
+	return conv.GetUint32();
 }
 
 int32_t StringParser::ReadIValue() THROWS(GCodeException)
@@ -2091,10 +2136,14 @@ int32_t StringParser::ReadIValue() THROWS(GCodeException)
 		return val;
 	}
 
-	const char *_ecv_array endptr;
-	const int32_t rslt = StrToI32(gb.buffer + readPointer, &endptr);
-	CheckNumberFound(endptr);
-	return rslt;
+	NumericConverter conv;
+	const char *_ecv_array p = gb.buffer + readPointer;
+	CheckNumberFound(conv.Accumulate(*p, NumericConverter::AcceptNegative, [&p]() noexcept -> char { p++; return *p; }) ? p : gb.buffer + readPointer);
+	if (!conv.FitsInInt32())
+	{
+		throw ConstructParseException("value out of range");
+	}
+	return conv.GetInt32();
 }
 
 DriverId StringParser::ReadDriverIdValue() THROWS(GCodeException)

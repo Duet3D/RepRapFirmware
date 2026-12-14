@@ -4987,6 +4987,11 @@ bool GCodes::HandleTcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 
 	if (gb.HasCommandNumber())
 	{
+		if (gb.GetCommandFraction() > 0)
+		{
+			HandleResult(gb, GCodeResult::warningNotSupported, reply, nullptr);
+			return true;
+		}
 		seen = true;
 		toolNum = gb.GetCommandNumber();
 	}

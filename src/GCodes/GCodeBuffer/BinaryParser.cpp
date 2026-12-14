@@ -207,6 +207,10 @@ float BinaryParser::GetFValue() THROWS(GCodeException)
 	default:
 		throw ConstructParseException("expected number after '%c'", seenParameter->letter);
 	}
+	if (!std::isfinite(value))
+	{
+		throw ConstructParseException("value out of range");
+	}
 	seenParameter = nullptr;
 	seenParameterValue = nullptr;
 	return value;
@@ -223,12 +227,20 @@ int32_t BinaryParser::GetIValue() THROWS(GCodeException)
 	switch (seenParameter->type)
 	{
 	case DataType::Float:
+		if (!(seenParameter->floatValue >= (float)std::numeric_limits<int32_t>::min() && seenParameter->floatValue < (float)std::numeric_limits<int32_t>::max()))		// the maximum converts to 2^31, which does not fit. This form rejects NaN too
+		{
+			throw ConstructParseException("value out of range");
+		}
 		value = (int32_t)seenParameter->floatValue;
 		break;
 	case DataType::Int:
 		value = seenParameter->intValue;
 		break;
 	case DataType::UInt:
+		if (seenParameter->uintValue > (uint32_t)std::numeric_limits<int32_t>::max())
+		{
+			throw ConstructParseException("value out of range");
+		}
 		value = seenParameter->uintValue;
 		break;
 	case DataType::Expression:
@@ -260,6 +272,10 @@ uint32_t BinaryParser::GetUIValue() THROWS(GCodeException)
 		if (seenParameter->floatValue < 0.0)
 		{
 			throw ConstructParseException("expected non-negative integer after '%c'", seenParameter->letter);
+		}
+		if (!(seenParameter->floatValue < (float)std::numeric_limits<uint32_t>::max()))						// the maximum converts to 2^32, which does not fit. This form rejects NaN too
+		{
+			throw ConstructParseException("value out of range");
 		}
 		value = (uint32_t)seenParameter->floatValue;
 		break;
@@ -526,6 +542,13 @@ void BinaryParser::GetFloatArray(float arr[], size_t& length) THROWS(GCodeExcept
 	else
 	{
 		GetArray(arr, length);
+		for (size_t i = 0; i < length; i++)
+		{
+			if (!std::isfinite(arr[i]))
+			{
+				throw ConstructParseException("value out of range");
+			}
+		}
 	}
 }
 

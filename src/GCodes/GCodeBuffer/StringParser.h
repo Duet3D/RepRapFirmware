@@ -133,6 +133,7 @@ private:
 
 	void SkipWhiteSpace() noexcept;
 	void FindParameters() noexcept;
+	void SetBadCommand(char letter) noexcept;
 
 	unsigned int commandStart;							// Index in the buffer of the command letter of this command
 	unsigned int parameterStart;

@@ -2256,7 +2256,7 @@ void GCodes::LoadFeedrateFromGCode(GCodeBuffer& gb, MovementState& ms) THROWS(GC
 		{
 			if (gb.Seen(feedrateLetter))
 			{
-				gb.LatestMachineState().feedRate = gb.GetFValue();						// we now keep the raw value in the GCodeBuffer as we don't know whether to convert from inches yet, maybe not until the next command
+				gb.LatestMachineState().feedRate = gb.GetPositiveFValue();				// we now keep the raw value in the GCodeBuffer as we don't know whether to convert from inches yet, maybe not until the next command
 			}
 			const float convertedFeedRate = gb.ConvertSpeed(gb.LatestMachineState().feedRate, ms.raw.linearAxesMentioned || !ms.raw.rotationalAxesMentioned);
 			ms.raw.feedRate = (ms.raw.applyM220M221)
