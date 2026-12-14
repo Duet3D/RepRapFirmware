@@ -690,11 +690,11 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 				   )
 				{
 					ms.currentUserPosition[axis] = ms.GetPauseRestorePoint().moveCoords[axis];
-					if (move.IsAxisLinear(axis))
+					if (move.IsAxisNistLinear(axis))
 					{
 						ms.raw.linearAxesMentioned = true;
 					}
-					else if (move.IsAxisRotational(axis))
+					else if (move.IsAxisNistRotational(axis))
 					{
 						ms.raw.rotationalAxesMentioned = true;
 					}
