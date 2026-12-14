@@ -16,7 +16,7 @@
 #include <Storage/CRC32.h>
 #include <Movement/StepTimer.h>
 
-#if SAM4E || SAM4S || SAME70
+#if SAM4E || SAME70
 # include <efc/efc.h>		// for efc_enable_cloe()
 #endif
 
@@ -252,7 +252,7 @@ void *Tasks::GetNVMBuffer(const uint32_t *_ecv_array _ecv_null stk) noexcept
 	// We could also trap unaligned memory access, if we change the gcc options to not generate code that uses unaligned memory access.
 	SCB->CCR |= SCB_CCR_DIV_0_TRP_Msk;
 
-#if SAME70 || SAM4E || SAM4S
+#if SAME70 || SAM4E
 	// When doing a software reset, we disable the NRST input (User reset) to prevent the negative-going pulse that gets generated on it being held
 	// in the capacitor and changing the reset reason from Software to User. So enable it again here. We hope that the reset signal will have gone away by now.
 # ifndef RSTC_MR_KEY_PASSWD
@@ -265,9 +265,7 @@ void *Tasks::GetNVMBuffer(const uint32_t *_ecv_array _ecv_null stk) noexcept
 	Cache::Init();					// initialise the cache and/or the MPU, if applicable to this processor
 	Cache::Enable();
 
-#if SAM4S
-	efc_enable_cloe(EFC0);			// enable code loop optimisation
-#elif SAM4E || SAME70
+#if SAM4E || SAME70
 	efc_enable_cloe(EFC);			// enable code loop optimisation
 #endif
 

@@ -80,10 +80,6 @@ static_assert(CONF_HSMCI_XDMAC_CHANNEL == DmacChanHsmci, "mismatched DMA channel
 # include <DmacManager.h>
 #endif
 
-#if SAM4S
-# include <wdt/wdt.h>
-#endif
-
 // We call vTaskNotifyGiveFromISR from various interrupts, so the following must be true
 static_assert(configLIBRARY_MAX_SYSCALL_INTERRUPT_PRIORITY <= NvicPriorityHSMCI, "configMAX_SYSCALL_INTERRUPT_PRIORITY is set too high");
 
@@ -2336,10 +2332,8 @@ void RepRap::StartIap(c_string _ecv_null filename) noexcept
 	(void)*(reinterpret_cast<const volatile char*>(0x30000000));
 #elif SAME70
 	(void)*(reinterpret_cast<const volatile char*>(0x30000000));
-#elif SAM4E || SAM4S
+#elif SAM4E
 	(void)*(reinterpret_cast<const volatile char*>(0x20800000));
-#elif SAM3XA
-	(void)*(reinterpret_cast<const volatile char*>(0x20200000));
 #else
 # error Unsupported processor
 #endif
