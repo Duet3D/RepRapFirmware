@@ -234,6 +234,12 @@ inline bool DriveMovement::IsPrintingExtruderMovement() const noexcept
 	return !segmentFlags.nonPrintingMove;
 }
 
+// Return true if the segment that this drive is executing or waiting to start belongs to a move that checks endstops or a Z probe
+inline bool DriveMovement::CheckingEndstops() const noexcept
+{
+	return segmentFlags.checkEndstops;
+}
+
 inline int32_t DriveMovement::GetAndClearMaxStepsLate() noexcept
 {
 	const int32_t ret = maxStepsLate;

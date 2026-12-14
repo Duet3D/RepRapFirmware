@@ -290,6 +290,7 @@ void GCodes::Reset() noexcept
 	ClearProbePointsInvalid();
 #endif
 	deferredPauseCommandPending = nullptr;
+	pauseChannelWaiting = nullptr;
 #if SUPPORT_ASYNC_MOVES
 	deferredPauseStreamWaiting = nullptr;
 #endif
@@ -369,6 +370,23 @@ bool GCodes::DoingFileMacro() const noexcept
 		{
 			return true;
 		}
+	}
+	return false;
+}
+
+// This is called when a job file stream has reached the end of the file and is about to stop the print.
+// If M25 from another channel is waiting for the movement locks, release ours and return true. The job must not complete before that command gets them, else there would be nothing left to pause.
+// We held our lock while the last moves were executed, so the pause could not start before now.
+bool GCodes::YieldToWaitingPause(GCodeBuffer& gb) noexcept
+{
+	if (pauseChannelWaiting != nullptr)
+	{
+		if (pauseChannelWaiting->IsExecuting() && pauseChannelWaiting->GetCommandLetter() == 'M' && pauseChannelWaiting->GetCommandNumber() == 25)
+		{
+			UnlockMovement(gb);
+			return true;
+		}
+		pauseChannelWaiting = nullptr;			// that channel has been aborted or invalidated, so it no longer holds the command
 	}
 	return false;
 }
@@ -746,6 +764,10 @@ bool GCodes::DoFilePrint(GCodeBuffer& gb, const StringRef& reply) noexcept
 					return false;
 				}
 # endif
+				if (YieldToWaitingPause(gb))
+				{
+					return false;
+				}
 				StopPrint(&gb, StopPrintReason::normalCompletion);
 				return true;
 			}
@@ -911,6 +933,10 @@ bool GCodes::DoFilePrint(GCodeBuffer& gb, const StringRef& reply) noexcept
 					return false;
 				}
 # endif
+				if (YieldToWaitingPause(gb))
+				{
+					return false;
+				}
 				StopPrint(&gb, StopPrintReason::normalCompletion);
 			}
 			else
@@ -1243,6 +1269,14 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		// We may be spinning another channel, and the SBC task pops this channel's macros too (MacroCompleted), so keep it out while we change this channel
 		MutexLocker fileLock(fgb.mutex);
 
+#if SUPPORT_ASYNC_MOVES
+		if ((movesSkipped || waitingMoveSkipped) && !fgb.ExecutingAll())
+		{
+			// A forked input stream may have read past a M596 while the moves we have discarded were queued. It queued them while commanding its own motion system, so it must command that one when it reads them again
+			fgb.SetActiveQueueNumber(fgb.GetOwnQueueNumber());
+		}
+#endif
+
 		if (!movesSkipped && !waitingMoveSkipped)
 		{
 			// We were not able to skip any moves, and there is no move waiting
@@ -1365,7 +1399,6 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 	if (!IsSimulating())
 	{
-		//TODO need to sync here!
 		SaveResumeInfo(false);															// create the resume file so that we can resume after power down
 	}
 #endif
@@ -1485,6 +1518,13 @@ bool GCodes::DoEmergencyPause() noexcept
 #if HAS_SBC_INTERFACE
 	FilePosition pausePositions[NumMovementSystems];
 #endif
+#if HAS_MASS_STORAGE
+	FilePosition restartPositions[NumMovementSystems];
+	for (FilePosition& pos : restartPositions)
+	{
+		pos = noFilePosition;
+	}
+#endif
 
 	for (MovementState& ms : moveStates)
 	{
@@ -1493,13 +1533,14 @@ bool GCodes::DoEmergencyPause() noexcept
 		TaskCriticalSectionLocker lock;
 
 		const bool movesSkipped = reprap.GetMove().LowPowerOrStallPause(ms);
+		const bool waitingMoveSkipped = !movesSkipped && ms.segmentsLeft != 0 && ms.raw.filePos != noFilePosition;
 		if (movesSkipped)
 		{
 			// The LowPowerOrStallPause call has filled in the restore point with machine coordinates
 			ToolOffsetInverseTransform(ms, ms.GetPauseRestorePoint().moveCoords, ms.currentUserPosition);	// transform the returned coordinates to user coordinates
 			ms.ClearMove();
 		}
-		else if (ms.segmentsLeft != 0 && ms.raw.filePos != noFilePosition)
+		else if (waitingMoveSkipped)
 		{
 			// We were not able to skip any moves, however we can skip the remaining segments of this current move
 			ToolOffsetInverseTransform(ms, ms.initialCoords, ms.currentUserPosition);
@@ -1537,7 +1578,17 @@ bool GCodes::DoEmergencyPause() noexcept
 #if HAS_SBC_INTERFACE
 		pausePositions[ms.GetNumber()] = ms.GetPauseRestorePoint().filePos;				// take it before noFilePosition is replaced below
 #endif
+		GCodeBuffer& fileGb = *GetFileGCode(ms.GetNumber());
+#if HAS_MASS_STORAGE
+		// A stream that has not been forked serves all motion systems, so it carries on at the earliest of their positions
+		FilePosition& restartPosition = restartPositions[(&fileGb == FileGCode()) ? 0 : ms.GetNumber()];
+		restartPosition = min<FilePosition>(restartPosition, ms.GetPauseRestorePoint().filePos);
+#endif
 #if SUPPORT_ASYNC_MOVES
+		if ((movesSkipped || waitingMoveSkipped) && !fileGb.ExecutingAll())
+		{
+			fileGb.SetActiveQueueNumber(fileGb.GetOwnQueueNumber());					// see DoAsynchronousPause
+		}
 		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// resuming needs this to know which motion system restores which axis
 #endif
 
@@ -1560,6 +1611,26 @@ bool GCodes::DoEmergencyPause() noexcept
 		ms.GetPauseRestorePoint().toolNumber = ms.GetCurrentToolNumber();
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 	}
+
+#if HAS_MASS_STORAGE
+# if HAS_SBC_INTERFACE
+	if (!reprap.UsingSbcInterface())
+# endif
+	{
+		// Set each job file stream back to the first command that was not completed, so that M24 resumes the print like resurrect.g does.
+		// This is not done in the loop above because seeking in the file needs the scheduler
+		for (size_t i = 0; i < NumMovementSystems; i++)
+		{
+			GCodeBuffer& fgb = *GetFileGCode(i);
+			if (restartPositions[i] != noFilePosition && fgb.LatestMachineState().fileState.IsLive())
+			{
+				fgb.RestartFrom(restartPositions[i]);
+				fgb.SetModalGCommand(moveStates[i].GetPauseRestorePoint().gCommandNumber);
+				UnlockAll(fgb);
+			}
+		}
+	}
+#endif
 
 #if HAS_SBC_INTERFACE
 	if (reprap.UsingSbcInterface())
@@ -5027,6 +5098,7 @@ float GCodes::GetRawExtruderTotalByDrive(size_t extruder) const noexcept
 void GCodes::StopPrint(GCodeBuffer *_ecv_null gbp, StopPrintReason reason) noexcept
 {
 	deferredPauseCommandPending = nullptr;
+	pauseChannelWaiting = nullptr;
 #if SUPPORT_ASYNC_MOVES
 	deferredPauseStreamWaiting = nullptr;
 #endif

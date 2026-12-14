@@ -584,6 +584,7 @@ private:
 	int32_t GetLastMoveStepsTaken(size_t drive) const noexcept;						// get the number of steps taken by the last move, if it was an isolated move
 #endif
 	bool StopAllDrivers(bool executingMove, uint32_t when) noexcept;				// cancel the current isolated move
+	bool StopDriversCheckingEndstops(bool executingMove, uint32_t when) noexcept;	// stop the drives of the move that an endstop or Z probe has terminated
 	void InsertDM(DriveMovement *dm) noexcept;										// insert a DM into the active list, keeping it in step time order
 	void SetDirection(size_t axisOrExtruder, bool direction) noexcept;				// set the direction of a driver, observing timing requirements
 

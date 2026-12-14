@@ -1406,8 +1406,13 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 						reply.copy("Pausing is already pending");
 					}
 				}
-				else if (!DoAsynchronousPause(gb, PrintPausedReason::user, GCodeState::pausing1))
+				else if (DoAsynchronousPause(gb, PrintPausedReason::user, GCodeState::pausing1))
 				{
+					pauseChannelWaiting = nullptr;
+				}
+				else
+				{
+					pauseChannelWaiting = &gb;				// the job must not complete before we have got the movement locks
 					return false;
 				}
 				break;

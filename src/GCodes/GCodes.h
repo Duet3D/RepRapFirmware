@@ -510,6 +510,7 @@ private:
 	void ProcessEvent(GCodeBuffer& gb) noexcept;											// Start processing a new event
 
 #if HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS
+	bool YieldToWaitingPause(GCodeBuffer& gb) noexcept;										// At the end of the job file, let M25 from another channel have the movement locks if it is waiting for them
 	bool DoEmergencyPause() noexcept;														// Do an emergency pause following loss of power or a motor stall
 #endif
 
@@ -676,6 +677,7 @@ private:
 	bool active;								// Live and running?
 	bool stopped;								// set after emergency stop has been executed
 	const char *_ecv_array null deferredPauseCommandPending;
+	const GCodeBuffer *_ecv_null pauseChannelWaiting;	// the channel other than the job file whose M25 is waiting for the movement locks
 #if SUPPORT_ASYNC_MOVES
 	const GCodeBuffer *_ecv_null deferredPauseStreamWaiting;	// the forked input stream that already has the deferred pause command while the other one is still in its macro
 #endif

@@ -591,7 +591,18 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 				reply.printf((gb.GetState() == GCodeState::filamentChangePause2) ? "Printing paused for filament change at" : "Printing paused at");
 				for (size_t axis = 0; axis < numVisibleAxes; ++axis)
 				{
-					reply.catf(" %c%.1f", axisLetters[axis], (double)ms.GetPauseRestorePoint().moveCoords[axis]);
+					float coord = ms.GetPauseRestorePoint().moveCoords[axis];
+#if SUPPORT_ASYNC_MOVES
+					// Our restore point was taken before the other motion systems had stopped, so only they know where their axes are
+					for (const MovementState& otherMs : moveStates)
+					{
+						if (otherMs.GetPauseRestorePoint().axesAndExtrudersOwned.IsBitSet(axis))
+						{
+							coord = otherMs.GetPauseRestorePoint().moveCoords[axis];
+						}
+					}
+#endif
+					reply.catf(" %c%.1f", axisLetters[axis], (double)coord);
 				}
 				platform.MessageF(LogWarn, "%s\n", reply.c_str());
 				pauseState = PauseState::paused;

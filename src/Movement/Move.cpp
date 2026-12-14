@@ -2985,9 +2985,9 @@ void Move::CheckEndstops(bool executingMove) noexcept
 		{
 		case EndstopHitAction::stopAll:
 #if SUPPORT_CAN_EXPANSION
-			if (StopAllDrivers(executingMove, hitDetails.whenTriggered)) { wakeAsyncSender = true; }
+			if (StopDriversCheckingEndstops(executingMove, hitDetails.whenTriggered)) { wakeAsyncSender = true; }
 #else
-			StopAllDrivers(executingMove, hitDetails.whenTriggered);
+			StopDriversCheckingEndstops(executingMove, hitDetails.whenTriggered);
 #endif
 			if (hitDetails.isZProbe)
 			{
@@ -3312,14 +3312,30 @@ void Move::SimulateSteppingDrivers(Platform& p) noexcept
 	}
 }
 
-// This is called when we abort a move because we have hit an endstop.
-// It stops all drives and adjusts the end points of the current move to account for how far through the move we got.
+// This is called when we abandon all movement, e.g. when stepping is cancelled or after a step error.
+// It stops all drives and adjusts the end points of the current move to account for how far through the move we got
 bool Move::StopAllDrivers(bool executingMove, uint32_t when) noexcept
 {
 	bool wakeAsyncSender = false;
 	for (size_t drive = 0; drive < MaxAxesPlusExtruders; ++drive)
 	{
 		if (StopAxisOrExtruder(executingMove, drive, when)) { wakeAsyncSender = true; }
+	}
+	return wakeAsyncSender;
+}
+
+// This is called when an endstop or Z probe stops a move. It stops the drives of that move only,
+// because another motion system may be executing a move of its own at the same time.
+// Return true if any remote drivers were scheduled to be stopped.
+bool Move::StopDriversCheckingEndstops(bool executingMove, uint32_t when) noexcept
+{
+	bool wakeAsyncSender = false;
+	for (size_t drive = 0; drive < MaxAxesPlusExtruders; drive++)
+	{
+		if (dms[drive].CheckingEndstops() && StopAxisOrExtruder(executingMove, drive, when))
+		{
+			wakeAsyncSender = true;
+		}
 	}
 	return wakeAsyncSender;
 }

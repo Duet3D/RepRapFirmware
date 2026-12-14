@@ -1413,6 +1413,15 @@ FilePosition GCodeBuffer::GetPrintingFilePosition(bool allowNoFilePos) const noe
 #endif
 	}
 
+#if HAS_SBC_INTERFACE
+	if (allowNoFilePos && IsBinary() && !IsDoingFileMacro() && IsCompletelyIdle())
+	{
+		// The binary parser still holds the position of the last command, which has been executed, and only the SBC knows where the next one starts.
+		// A pause that resumed from here would execute that command again. The position is not cleared when the command finishes because job.filePosition, M27 and the print progress still report it
+		return noFilePosition;
+	}
+#endif
+
 #if HAS_MASS_STORAGE || HAS_EMBEDDED_FILES || HAS_SBC_INTERFACE
 	const FilePosition pos = IsDoingFileMacro()
 			  ? printFilePositionAtMacroStart					// the position before we started executing the macro
