@@ -702,6 +702,20 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 			// These commands are executed by all GCode processors, at least to start with
 			break;
 
+		case 25:
+		case 226:
+		case 600:
+		case 601:
+			// A pause commanded by the job file stops every input stream at that command, so wait here until the stream executing it has started or deferred the pause.
+			// A deferred pause holds that stream when it leaves the macro, so it never gets ahead of us and we would wait for ever if we went by its file position
+			if (pauseState == PauseState::notPaused && deferredPauseCommandPending == nullptr && (code != 25 || gb.GetCommandFraction() != 1) && !SyncStreamsForPause(gb))
+			{
+				return false;
+			}
+			gb.syncState = GCodeBuffer::SyncState::running;		// the pause may have ended our wait before the sync was complete
+			HandleReply(gb, GCodeResult::ok, "");
+			return true;
+
 		default:
 			// All remaining commands are executed by the primary processor only
 			HandleReply(gb, GCodeResult::ok, "");
@@ -1312,6 +1326,13 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				{
 					if (gb.IsDoingFileMacro() && !gb.LatestMachineState().CanRestartMacro())
 					{
+#if SUPPORT_ASYNC_MOVES
+						// Forked input streams read ahead independently, so bring the other one to this command before deferring. It then meets the deferred pause when it leaves the macro
+						if (!gb.ExecutingAll() && !SyncStreamsForPause(gb))
+						{
+							return false;
+						}
+#endif
 						if (deferredPauseCommandPending == nullptr)	// filament change pause takes priority
 						{
 							deferredPauseCommandPending = (code == 600) ? "M600"
@@ -1360,6 +1381,18 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 						return false;
 					}
 				}
+#if SUPPORT_ASYNC_MOVES
+				else if (   !FileGCode()->ExecutingAll()
+						 && (   (FileGCode()->IsDoingFileMacro() && !FileGCode()->LatestMachineState().CanRestartMacro())
+							 || (File2GCode()->IsDoingFileMacro() && !File2GCode()->LatestMachineState().CanRestartMacro())
+							)
+						)
+				{
+					// The forked input streams are at different places in the file, so a pause deferred to the end of a macro would stop only one of them.
+					// Wait until neither is in a macro that cannot be restarted, then pause both where they are
+					return false;
+				}
+#endif
 				else if (FileGCode()->IsDoingFileMacro() && !FileGCode()->LatestMachineState().CanRestartMacro())
 				{
 					if (deferredPauseCommandPending == nullptr)		// filament change pause takes priority

@@ -290,6 +290,9 @@ void GCodes::Reset() noexcept
 	ClearProbePointsInvalid();
 #endif
 	deferredPauseCommandPending = nullptr;
+#if SUPPORT_ASYNC_MOVES
+	deferredPauseStreamWaiting = nullptr;
+#endif
 	firmwareUpdateModuleMap.Clear();
 	isFlashing = false;
 #if SUPPORT_PANELDUE_FLASH
@@ -620,7 +623,11 @@ bool GCodes::StartNextGCode(GCodeBuffer& gb, const StringRef& reply) noexcept
 	// - if the state is pausing then don't execute, unless we are executing a macro (because it could be the pause macro or filament change macro)
 	// - if there is a deferred pause pending, don't execute once we have finished the current macro
 	// - while a feed hold is active, don't execute at all, so that the move slot stays free for jogs and the held stream cannot read ahead any further
+	// - a forked stream that waits at a pause command in the file for the stream executing it must still finish that command, so that no stream is left in the middle of a sync while the job is paused
 	if (   gb.IsFileChannel()
+#if SUPPORT_ASYNC_MOVES
+		&& (pauseState == PauseState::notPaused || gb.syncState == GCodeBuffer::SyncState::running)
+#endif
 		&& (   pauseState > PauseState::pausing				// paused or resuming
 			|| (!gb.IsDoingFileMacro() && (deferredPauseCommandPending != nullptr || pauseState == PauseState::pausing))
 			|| reprap.GetMove().IsFeedHoldActive()
@@ -1065,7 +1072,23 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 	// Pausing because of a command in the file itself
 	MovementState& ms = GetMovementState(gb);
 #if SUPPORT_ASYNC_MOVES
-	const AxesBitmap axesOwned = ms.GetAxesAndExtrudersOwned();							// waiting for standstill releases them
+	if (gb.ExecutingAll())
+	{
+		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// waiting for standstill releases them
+
+		// Nothing may be moving when the resume information is saved. Wait for our own motion system last, so that it keeps its axes until then
+		for (const MovementState& otherMs : moveStates)
+		{
+			if (&otherMs != &ms && !LockMovementSystemAndWaitForStandstill(gb, otherMs.GetNumber()))
+			{
+				return false;
+			}
+		}
+	}
+	else if (!SyncStreamsForPause(gb))
+	{
+		return false;																		// the other stream executes this command too and has not stopped here yet
+	}
 #endif
 	if (!LockCurrentMovementSystemAndWaitForStandstill(gb))
 	{
@@ -1080,14 +1103,44 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 #endif
 
 	ms.pausedInMacro = false;
+#if SUPPORT_ASYNC_MOVES
+	const AxesBitmap axesOwned = ms.GetPauseRestorePoint().axesAndExtrudersOwned;		// saving the position overwrites them
+#endif
 	ms.SavePosition(PauseRestorePointNumber, numVisibleAxes, gb.LatestMachineState().feedRate, gb.GetJobFilePosition());
 #if SUPPORT_ASYNC_MOVES
-	// Only this motion system has a restore point for this pause, so resuming must not go by what the others owned at an earlier one
+	FilePosition otherFilePos = noFilePosition;
 	for (MovementState& otherMs : moveStates)
 	{
-		otherMs.GetPauseRestorePoint().axesAndExtrudersOwned.Clear();
+		if (&otherMs == &ms)
+		{
+			continue;
+		}
+
+		if (gb.ExecutingAll())
+		{
+			// Only this motion system has a restore point for this pause, so resuming must not go by what the others owned at an earlier one
+			otherMs.GetPauseRestorePoint().axesAndExtrudersOwned.Clear();
+		}
+		else
+		{
+			// The other stream has synchronised with us at this command, so its motion system has stopped and it resumes from here too.
+			// It recorded the axes it owned when it arrived at the command
+			const GCodeBuffer& otherGb = *GetFileGCode(otherMs.GetNumber());
+			const AxesBitmap otherAxesOwned = otherMs.GetPauseRestorePoint().axesAndExtrudersOwned;
+			otherMs.pausedInMacro = false;
+			otherMs.SavePosition(PauseRestorePointNumber, numVisibleAxes, otherGb.LatestMachineState().feedRate, otherGb.GetJobFilePosition());
+			otherMs.GetPauseRestorePoint().axesAndExtrudersOwned = otherAxesOwned;
+			SetPauseCoordinatesOfAxesNotOwned(otherMs);
+			otherFilePos = otherMs.GetPauseRestorePoint().filePos;
+			if (otherFilePos == noFilePosition)
+			{
+				otherMs.GetPauseRestorePoint().filePos = 0;
+			}
+		}
 	}
+
 	ms.GetPauseRestorePoint().axesAndExtrudersOwned = axesOwned;
+	SetPauseCoordinatesOfAxesNotOwned(ms);
 #endif
 
 #if SUPPORT_LASER
@@ -1103,9 +1156,13 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 #if HAS_SBC_INTERFACE
 	if (reprap.UsingSbcInterface())
 	{
-		// Prepare notification for the SBC
-		// FIXME This should pass the file position of the first and second file, or noFilePosition if not applicable
+		// Prepare notification for the SBC. It gets the file position of each input stream, and a stream that has not been forked is always the first one
+# if SUPPORT_ASYNC_MOVES
+		const bool isSecondStream = !gb.ExecutingAll() && ms.GetNumber() != 0;
+		reprap.GetSbcInterface().SetPauseReason(isSecondStream ? otherFilePos : ms.GetPauseRestorePoint().filePos, isSecondStream ? ms.GetPauseRestorePoint().filePos : otherFilePos, reason);
+# else
 		reprap.GetSbcInterface().SetPauseReason(ms.GetPauseRestorePoint().filePos, noFilePosition, reason);
+# endif
 	}
 #endif
 
@@ -1118,7 +1175,6 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 #if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 	if (!IsSimulating())
 	{
-		//TODO need to sync here!
 		SaveResumeInfo(false);															// create the resume file so that we can resume after power down
 	}
 #endif
@@ -1268,6 +1324,7 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 #if SUPPORT_ASYNC_MOVES
 		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// the axes are released at standstill, so resuming needs this to know which motion system restores which axis
+		SetPauseCoordinatesOfAxesNotOwned(ms);
 #endif
 
 #if HAS_SBC_INTERFACE
@@ -1286,6 +1343,21 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_SBC_INTERFACE
 	if (reprap.UsingSbcInterface())
 	{
+# if SUPPORT_ASYNC_MOVES
+		if (FileGCode()->ExecutingAll())
+		{
+			// A single stream feeds all motion systems, so the SBC resumes from one position. A motion system with no move to discard gives
+			// the position that the stream has read ahead to, so take the earliest one
+			for (size_t i = 1; i < NumMovementSystems; i++)
+			{
+				if (pausePositions[i] < pausePositions[0])
+				{
+					pausePositions[0] = pausePositions[i];
+				}
+				pausePositions[i] = noFilePosition;
+			}
+		}
+# endif
 		reprap.GetSbcInterface().SetPauseReason(pausePositions[0], (NumMovementSystems > 1) ? pausePositions[1] : noFilePosition, reason);
 	}
 #endif
@@ -1312,7 +1384,30 @@ void GCodes::CheckForDeferredPause(GCodeBuffer& gb) noexcept
 {
 	if (gb.IsFileChannel() && !gb.IsDoingFileMacro(true) && deferredPauseCommandPending != nullptr && !doingToolChange)
 	{
+#if SUPPORT_ASYNC_MOVES
+		// Forked input streams both have to stop at the deferred pause, so each one gets the command when it leaves its macro.
+		// The command stays pending until the second stream has it, which keeps the first one from executing it early
+		if (&gb == deferredPauseStreamWaiting)
+		{
+			return;
+		}
+
+		const FilePosition fpos = gb.CurrentFileMachineState().fpos;		// the inserted command has no file position, but syncing goes by the positions of the streams
+#endif
 		gb.PutAndDecode(deferredPauseCommandPending);
+#if SUPPORT_ASYNC_MOVES
+		gb.CurrentFileMachineState().fpos = fpos;
+		if (!gb.ExecutingAll())
+		{
+			gb.syncState = GCodeBuffer::SyncState::syncing;			// the streams recorded the axes they owned when they synchronised in the macro, so don't record them again
+		}
+		if (!gb.ExecutingAll() && deferredPauseStreamWaiting == nullptr && ((&gb == FileGCode()) ? File2GCode() : FileGCode())->IsDoingFileMacro(true))
+		{
+			deferredPauseStreamWaiting = &gb;
+			return;
+		}
+		deferredPauseStreamWaiting = nullptr;
+#endif
 		deferredPauseCommandPending = nullptr;
 	}
 }
@@ -1387,6 +1482,10 @@ bool GCodes::DoEmergencyPause() noexcept
 	// Save the resume info, stop movement immediately and run the low voltage pause script to lift the nozzle etc.
 	GrabMovement(*AutoPauseGCode());
 
+#if HAS_SBC_INTERFACE
+	FilePosition pausePositions[NumMovementSystems];
+#endif
+
 	for (MovementState& ms : moveStates)
 	{
 		// When we use RTOS there is a possible race condition in the following, because we might try to pause when a waiting move has just been added
@@ -1419,10 +1518,11 @@ bool GCodes::DoEmergencyPause() noexcept
 		else
 		{
 			// We were not able to skip any moves, and if there is a move waiting then we can't skip that one either
-			ms.GetPauseRestorePoint().originalFeedRate = FileGCode()->LatestMachineState().feedRate;
+			const GCodeBuffer& fgb = *GetFileGCode(ms.GetNumber());
+			ms.GetPauseRestorePoint().originalFeedRate = fgb.LatestMachineState().feedRate;
 			ms.GetPauseRestorePoint().virtualExtruderPosition = ms.latestVirtualExtruderPosition;
 
-			ms.GetPauseRestorePoint().filePos = FileGCode()->GetPrintingFilePosition(true);	//TODO separate restore point per channel
+			ms.GetPauseRestorePoint().filePos = fgb.GetPrintingFilePosition(true);
 			ms.GetPauseRestorePoint().gCommandNumber = ms.raw.gCommandNumber;
 			ms.GetPauseRestorePoint().proportionDone = 0.0;
 
@@ -1435,13 +1535,10 @@ bool GCodes::DoEmergencyPause() noexcept
 		ms.positionMayBeInaccurate = true;
 
 #if HAS_SBC_INTERFACE
-		if (reprap.UsingSbcInterface() && ms.GetNumber() == 0)
-		{
-			// FIXME This needs to report the file position of the second file as well (if applicable)
-			PrintPausedReason reason = platform.IsPowerOk() ? PrintPausedReason::stall : PrintPausedReason::lowVoltage;
-			reprap.GetSbcInterface().SetEmergencyPauseReason(ms.GetPauseRestorePoint().filePos, noFilePosition, reason);
-			reprap.GetSbcInterface().EventOccurred(true);
-		}
+		pausePositions[ms.GetNumber()] = ms.GetPauseRestorePoint().filePos;				// take it before noFilePosition is replaced below
+#endif
+#if SUPPORT_ASYNC_MOVES
+		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// resuming needs this to know which motion system restores which axis
 #endif
 
 		ms.codeQueue->PurgeEntries();
@@ -1451,6 +1548,9 @@ bool GCodes::DoEmergencyPause() noexcept
 		{
 			ms.GetPauseRestorePoint().moveCoords[axis] = ms.currentUserPosition[axis];
 		}
+#if SUPPORT_ASYNC_MOVES
+		SetPauseCoordinatesOfAxesNotOwned(ms);
+#endif
 
 		if (ms.GetPauseRestorePoint().filePos == noFilePosition)
 		{
@@ -1460,6 +1560,19 @@ bool GCodes::DoEmergencyPause() noexcept
 		ms.GetPauseRestorePoint().toolNumber = ms.GetCurrentToolNumber();
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 	}
+
+#if HAS_SBC_INTERFACE
+	if (reprap.UsingSbcInterface())
+	{
+# if HAS_VOLTAGE_MONITOR
+		const PrintPausedReason reason = platform.IsPowerOk() ? PrintPausedReason::stall : PrintPausedReason::lowVoltage;
+# else
+		const PrintPausedReason reason = PrintPausedReason::stall;		// a board without a voltage monitor gets here for a stall only
+# endif
+		reprap.GetSbcInterface().SetEmergencyPauseReason(pausePositions[0], (NumMovementSystems > 1) ? pausePositions[1] : noFilePosition, reason);
+		reprap.GetSbcInterface().EventOccurred(true);
+	}
+#endif
 
 	pauseState = PauseState::paused;
 
@@ -1584,12 +1697,12 @@ void GCodes::SaveResumeInfo(bool wasPowerFailure) noexcept
 				float coords[MaxAxes];
 				ToolOffsetTransform(moveStates[0], moveStates[0].GetPauseRestorePoint().moveCoords, coords);
 #if SUPPORT_ASYNC_MOVES
-				// For the second and subsequent movement systems, only update the positions of the owned axes
+				// For the second and subsequent movement systems, only update the positions of the axes they owned when we paused. They may have released them since
 				for (size_t i = 1; i < NumMovementSystems; ++i)
 				{
 					float coords2[MaxAxes];
 					ToolOffsetTransform(moveStates[i], moveStates[i].GetPauseRestorePoint().moveCoords, coords2);
-					moveStates[i].GetAxesAndExtrudersOwned().Iterate([&coords, coords2](unsigned int bitNum, unsigned int) noexcept -> void { coords[bitNum] = coords2[bitNum]; });
+					moveStates[i].GetPauseRestorePoint().axesAndExtrudersOwned.Iterate([&coords, coords2](unsigned int bitNum, unsigned int) noexcept -> void { coords[bitNum] = coords2[bitNum]; });
 				}
 #endif
 				String<StringLength100> buf2, buf3;
@@ -3599,9 +3712,15 @@ void GCodes::NewMoveAvailable(MovementState& ms) noexcept
 // Cancel any macro or print in progress
 void GCodes::AbortPrint(GCodeBuffer& gb) noexcept
 {
-	PauseSequenceAborted(gb);					// if we are aborting a pause sequence before it committed, settle the pause first
+	const bool pauseCommitted = PauseSequenceAborted(gb);	// if we are aborting a pause or resume sequence before it committed, settle the state first
 	AbortStateMachine(gb);						// clean up state machine side effects at all stack levels before unwinding
 	(void)gb.AbortFile(true);					// stop executing any files or macros that this GCodeBuffer is running
+	if (pauseCommitted)
+	{
+		// The discarded frame would have released the movement locks that it took for the pause, and resuming needs them.
+		// This must come after the frames have gone, because a lock that an outer frame holds is kept until then
+		UnlockAll(gb);
+	}
 	if (gb.IsFileChannel())						// if the current command came from a file being printed
 	{
 #if HAS_SBC_INTERFACE && SUPPORT_ASYNC_MOVES
@@ -3620,23 +3739,70 @@ void GCodes::AbortPrint(GCodeBuffer& gb) noexcept
 // pausing to paused is discarded with the rest of the aborted frames, leaving the machine stuck reporting "pausing" forever.
 // If this GCodeBuffer still holds such a frame while pauseState is pausing, commit the pause now so it settles to paused (resumable)
 // instead of hanging. The file-channel path in AbortPrint runs StopPrint afterwards, which resets to notPaused as before
-void GCodes::PauseSequenceAborted(GCodeBuffer& gb) noexcept
+// The bottom frame is never discarded, so a pause sequence that was started there completes by itself.
+// An aborted resume sequence goes back to paused, so that the user can resume again. That includes one started in the bottom frame,
+// because the SBC drops the M24 when resume.g is aborted and would be left with a paused job that the firmware has resumed.
+// Return true if we settled the state, in which case the caller must release the locks of the discarded frames when they have gone.
+bool GCodes::PauseSequenceAborted(GCodeBuffer& gb) noexcept
 {
-	if (pauseState != PauseState::pausing)
+	if (pauseState == PauseState::resuming)
 	{
-		return;
+		for (GCodeMachineState *_ecv_null ms = &gb.LatestMachineState(); ms != nullptr; ms = ms->GetPrevious())
+		{
+			const GCodeState state = ms->GetState();
+			if (state == GCodeState::resuming1 || state == GCodeState::resuming2 || state == GCodeState::resuming3)
+			{
+				ms->SetState(GCodeState::normal);			// stop the state machine in case this is the bottom frame
+				pauseState = PauseState::paused;
+				reprap.StateUpdated();
+				return true;
+			}
+		}
+		return false;
 	}
 
-	for (const GCodeMachineState *_ecv_null ms = &gb.LatestMachineState(); ms != nullptr; ms = ms->GetPrevious())
+	if (pauseState != PauseState::pausing)
+	{
+		return false;
+	}
+
+	if (gb.IsFileChannel())
+	{
+		// The print goes with the abort, so the pause must not complete. Its sequence may be in the bottom frame, which survives the abort and would report a pause for a job that no longer exists
+		for (GCodeMachineState *_ecv_null ms = &gb.LatestMachineState(); ms != nullptr; ms = ms->GetPrevious())
+		{
+			const GCodeState state = ms->GetState();
+			if (state == GCodeState::pausing1 || state == GCodeState::pausing2 || state == GCodeState::filamentChangePause1 || state == GCodeState::filamentChangePause2)
+			{
+				ms->SetState(GCodeState::normal);
+			}
+		}
+		return false;
+	}
+
+	for (const GCodeMachineState *_ecv_null ms = &gb.LatestMachineState(); ms->GetPrevious() != nullptr; ms = ms->GetPrevious())
 	{
 		const GCodeState state = ms->GetState();
 		if (state == GCodeState::pausing2 || state == GCodeState::eventPausing2 || state == GCodeState::filamentChangePause2)
 		{
 			pauseState = PauseState::paused;
+#if HAS_SBC_INTERFACE
+			if (reprap.UsingSbcInterface())
+			{
+				// The discarded frame would have told the SBC that the job is paused. Without that it neither rewinds the job file nor drops the codes it has buffered
+				TaskCriticalSectionLocker lock;
+				FileGCode()->Invalidate();
+# if SUPPORT_ASYNC_MOVES
+				File2GCode()->Invalidate();
+# endif
+				reprap.GetSbcInterface().ReportPause();
+			}
+#endif
 			reprap.StateUpdated();
-			return;
+			return true;
 		}
 	}
+	return false;
 }
 
 // Simplified version of DoFileMacro, see below
@@ -3931,6 +4097,8 @@ void GCodes::StartPrinting(bool fromStart) noexcept
 		FileGCode()->LatestMachineState().inverseTimeMode = false;			// default to standard feedrate mode
 #if SUPPORT_ASYNC_MOVES
 		FileGCode()->ExecuteAll();											// execute commands for all movement systems initially
+		FileGCode()->SetActiveQueueNumber(0);								// a job that was cancelled may have left another motion system selected
+		reprap.InputsUpdated();
 #endif
 	}
 
@@ -4859,6 +5027,9 @@ float GCodes::GetRawExtruderTotalByDrive(size_t extruder) const noexcept
 void GCodes::StopPrint(GCodeBuffer *_ecv_null gbp, StopPrintReason reason) noexcept
 {
 	deferredPauseCommandPending = nullptr;
+#if SUPPORT_ASYNC_MOVES
+	deferredPauseStreamWaiting = nullptr;
+#endif
 	pauseState = PauseState::notPaused;
 
 #if HAS_SBC_INTERFACE || HAS_MASS_STORAGE || HAS_EMBEDDED_FILES
@@ -5984,6 +6155,38 @@ bool GCodes::SyncWith(GCodeBuffer& thisGb, const GCodeBuffer& otherGb) noexcept
 		UnlockMovement(thisGb, thisGb.GetOwnQueueNumber());
 	}
 	return synced;
+}
+
+// A motion system knows only the positions of the axes that it has moved itself, so when we pause give its restore point the actual positions of the axes it does not own.
+// Otherwise resuming would move an axis that another motion system has moved and released since to the position it had before.
+// The axes that the motion system owned must have been recorded in the restore point before this is called.
+void GCodes::SetPauseCoordinatesOfAxesNotOwned(MovementState& ms) noexcept
+{
+	float machineCoords[MaxAxes], userCoords[MaxAxes];
+	Move& move = reprap.GetMove();
+	move.MotorStepsToCartesian(MovementState::GetLastKnownEndpoints(), numVisibleAxes, numTotalAxes, machineCoords);
+	move.InverseAxisAndBedTransform(machineCoords, ms.currentTool);
+	ToolOffsetInverseTransform(ms, machineCoords, userCoords);
+	RestorePoint& rp = ms.GetPauseRestorePoint();
+	for (size_t axis = 0; axis < numVisibleAxes; axis++)
+	{
+		if (!rp.axesAndExtrudersOwned.IsBitSet(axis))
+		{
+			rp.moveCoords[axis] = userCoords[axis];
+		}
+	}
+}
+
+// Bring the forked input streams together at a pause command in the job file. Return true when the other stream has stopped at it too.
+// Waiting for standstill releases the axes of our motion system, but resuming needs to know which motion system moved which axis, so record them before the sync starts
+bool GCodes::SyncStreamsForPause(GCodeBuffer& gb) noexcept
+{
+	if (gb.syncState == GCodeBuffer::SyncState::running)
+	{
+		MovementState& ms = moveStates[gb.GetOwnQueueNumber()];
+		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();
+	}
+	return DoSync(gb);
 }
 
 // Empty both motion queues and synchronise the other motion system with this one. Return true if done, false if we need to wait for it to catch up.
