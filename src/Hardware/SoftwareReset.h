@@ -65,7 +65,7 @@ inline bool ResetReasonHasExceptionFrame(uint16_t reason) noexcept
 }
 
 // These are the structures used to hold our non-volatile data.
-// We store the software reset data in the 512-byte user signature area of the SAM4E, SAM4S and SAME70 processors.
+// We store the software reset data in the 512-byte user signature area of the SAM4E and SAME70 processors.
 // It must be a multiple of 4 bytes long.
 struct SoftwareResetData
 {

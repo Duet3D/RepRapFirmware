@@ -48,7 +48,7 @@
 #define SD_MMC_CONF_SD_MMC_H_INCLUDED
 
 // Include the version of this file for ASF to ensure we get consistent definitions, and to get the definition of CONF_HSMCI_XDMAC_CHANNEL
-#if SAM4E || SAM4S || SAME70
+#if SAM4E || SAME70
 # include <asf/conf_sd_mmc.h>
 #endif
 

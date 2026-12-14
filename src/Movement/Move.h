@@ -47,7 +47,7 @@ constexpr unsigned int InitialDdaRingLength = 60;
 constexpr unsigned int AuxDdaRingLength = 5;
 const unsigned int InitialNumDms = (InitialDdaRingLength/2 * 4) + AuxDdaRingLength;
 
-#elif SAM4E || SAM4S || SAME5x
+#elif SAM4E || SAME5x
 
 constexpr unsigned int InitialDdaRingLength = 40;
 constexpr unsigned int AuxDdaRingLength = 3;

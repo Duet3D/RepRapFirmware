@@ -42,7 +42,6 @@ DUET3NOSD_EXCLUDE_DIRS := \
 	$(DUET3NOSD_SRC_DIR)/Hardware/SAME5x \
 	$(DUET3NOSD_SRC_DIR)/Pccb \
 	$(DUET3NOSD_SRC_DIR)/Networking/LwipEthernet/Lwip/src/apps/mqtt \
-	$(DUET3NOSD_SRC_DIR)/Hardware/SAM4S \
 	$(DUET3NOSD_SRC_DIR)/DuetM \
 	$(DUET3NOSD_SRC_DIR)/Networking/LwipEthernet/Lwip/doc
 

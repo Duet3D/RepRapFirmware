@@ -13,7 +13,7 @@
 #include <Hardware/NonVolatileMemory.h>
 #include <Cache.h>
 #include <AsyncSerial.h>
-#if SAME70 || SAM4S || SAM4E
+#if SAME70 || SAM4E
 # include <Reset.h>
 #endif
 

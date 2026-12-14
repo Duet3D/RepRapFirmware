@@ -7,7 +7,7 @@
 
 #include "NonVolatileMemory.h"
 
-#if SAM4E || SAM4S || SAME70
+#if SAM4E || SAME70
 # include <Cache.h>
 # include <Flash.h>
 # include <RTOSIface/RTOSIface.h>
@@ -23,7 +23,7 @@ void NonVolatileMemory::EnsureRead() noexcept
 	{
 #if SAME5x
 		memcpyu32(reinterpret_cast<uint32_t*>(&buffer), reinterpret_cast<const uint32_t *>(SEEPROM_ADDR), sizeof(buffer)/sizeof(uint32_t));
-#elif SAM4E || SAM4S || SAME70
+#elif SAM4E || SAME70
 		Flash::ReadUserSignature(reinterpret_cast<uint32_t*>(&buffer), sizeof(buffer)/sizeof(uint32_t));
 #else
 # error Unsupported processor
@@ -58,7 +58,7 @@ void NonVolatileMemory::EnsureWritten() noexcept
 	if (state == NvmState::eraseAndWriteNeeded)
 	{
 		// Erase the page
-# if SAM4E || SAM4S || SAME70
+# if SAM4E || SAME70
 		Flash::EraseUserSignature();
 # endif
 		state = NvmState::writeNeeded;
@@ -66,7 +66,7 @@ void NonVolatileMemory::EnsureWritten() noexcept
 
 	if (state == NvmState::writeNeeded)
 	{
-# if SAM4E || SAM4S || SAME70
+# if SAM4E || SAME70
 		const bool cacheEnabled = Cache::Disable();
 		Flash::WriteUserSignature(reinterpret_cast<const uint32_t*>(&buffer));
 		if (cacheEnabled)

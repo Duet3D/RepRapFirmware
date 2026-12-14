@@ -151,16 +151,12 @@ build-libs:
 .PHONY: $(LIBRARIES_DIR)/CoreN2G/SAME70_CAN_SDHC_USB_RTOS/libCoreN2G.a \
         $(LIBRARIES_DIR)/CoreN2G/SAME5x_CAN_SDHC_USB_RTOS/libCoreN2G.a \
         $(LIBRARIES_DIR)/CoreN2G/SAME5x_SDHC_USB_RTOS/libCoreN2G.a \
-        $(LIBRARIES_DIR)/CoreN2G/SAM4S_SDHC_USB_RTOS/libCoreN2G.a \
         $(LIBRARIES_DIR)/RRFLibraries/SAME70_RTOS/libRRFLibraries.a \
         $(LIBRARIES_DIR)/RRFLibraries/SAME51_RTOS/libRRFLibraries.a \
-        $(LIBRARIES_DIR)/RRFLibraries/SAM4S_RTOS/libRRFLibraries.a \
         $(LIBRARIES_DIR)/FreeRTOS/SAME70/libFreeRTOS.a \
         $(LIBRARIES_DIR)/FreeRTOS/SAME51/libFreeRTOS.a \
-        $(LIBRARIES_DIR)/FreeRTOS/SAM4S/libFreeRTOS.a \
         $(LIBRARIES_DIR)/CANlib/SAME70_RTOS/libCANlib.a \
         $(LIBRARIES_DIR)/CANlib/SAME51_RTOS/libCANlib.a \
-        $(LIBRARIES_DIR)/CANlib/SAM4S_RTOS/libCANlib.a \
         $(LIBRARIES_DIR)/LibTinyusb/SAME70/libLibTinyusb.a \
         $(LIBRARIES_DIR)/LibTinyusb/SAME5x/libLibTinyusb.a \
         $(LIBRARIES_DIR)/LibMbedTls/SAME70/libLibMbedTls.a \
@@ -217,22 +213,6 @@ $(LIBRARIES_DIR)/LibMbedTls/SAME5x/libLibMbedTls.a:
 $(LIBRARIES_DIR)/CoreN2G/SAME5x_SDHC_USB_RTOS/libCoreN2G.a:
 	$(Q)echo "  BUILD   CoreN2G/SAME5x_SDHC_USB_RTOS"
 	$(Q)$(MAKE) $(VERBOSE) -C $(LIBRARIES_DIR)/CoreN2G SAME5x_SDHC_USB_RTOS
-
-$(LIBRARIES_DIR)/CoreN2G/SAM4S_SDHC_USB_RTOS/libCoreN2G.a:
-	$(Q)echo "  BUILD   CoreN2G/SAM4S_SDHC_USB_RTOS"
-	$(Q)$(MAKE) $(VERBOSE) -C $(LIBRARIES_DIR)/CoreN2G SAM4S_SDHC_USB_RTOS
-
-$(LIBRARIES_DIR)/RRFLibraries/SAM4S_RTOS/libRRFLibraries.a:
-	$(Q)echo "  BUILD   RRFLibraries/SAM4S_RTOS"
-	$(Q)$(MAKE) $(VERBOSE) -C $(LIBRARIES_DIR)/RRFLibraries SAM4S_RTOS
-
-$(LIBRARIES_DIR)/FreeRTOS/SAM4S/libFreeRTOS.a:
-	$(Q)echo "  BUILD   FreeRTOS/SAM4S"
-	$(Q)$(MAKE) $(VERBOSE) -C $(LIBRARIES_DIR)/FreeRTOS SAM4S FREERTOS_CONFIG_DIR="$(CURDIR)/src"
-
-$(LIBRARIES_DIR)/CANlib/SAM4S_RTOS/libCANlib.a:
-	$(Q)echo "  BUILD   CANlib/SAM4S_RTOS"
-	$(Q)$(MAKE) $(VERBOSE) -C $(LIBRARIES_DIR)/CANlib SAM4S_RTOS
 
 # Include dependency makefiles
 -include Makefiles/Duet3_MB6HC.mk

@@ -23,7 +23,6 @@ list(FILTER _c   EXCLUDE REGEX "/src/libc/")
 set(_excludes
     "/src/DuetNG/"
     "/src/Hardware/SAM4E/"
-    "/src/Hardware/SAM4S/"
     "/src/Networking/W5500Ethernet/"
     "/src/Networking/LwipEthernet/Lwip/doc/"
     "/src/Networking/LwipEthernet/Lwip/src/apps/(http|lwiperf|mqtt|smtp|snmp|sntp|tftp)/"

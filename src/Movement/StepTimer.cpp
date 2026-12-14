@@ -22,7 +22,7 @@
 # include <hri_tc_e54.h>
 #else
 # include <tc/tc.h>
-# if SAME70 || SAM4E || SAM4S
+# if SAME70 || SAM4E
 #  include <pmc/pmc.h>
 # endif
 #endif
@@ -99,11 +99,10 @@ void StepTimer::Init() noexcept
 	pmc_set_writeprotect(false);
 	pmc_enable_periph_clk(STEP_TC_ID);
 
-# if SAME70 || SAM4S
-	// These processors have 16-bit TCs but we can chain 2 of them together
+# if SAME70
+	// This processor has 16-bit TCs but we can chain 2 of them together
 	pmc_enable_periph_clk(STEP_TC_ID_UPPER);
 
-#  if SAME70
 	// Step clock runs at 48MHz/64 for compatibility with the Tool board
 	constexpr uint32_t divisor = (64ull * (SystemCoreClockFreq/2))/(48000000u);
 	static_assert(divisor <= 256 && divisor >= 100);
@@ -117,12 +116,6 @@ void StepTimer::Init() noexcept
 	tc_init(STEP_TC, STEP_TC_CHAN, TC_CMR_WAVE | TC_CMR_WAVSEL_UP | TC_CMR_TCCLKS_TIMER_CLOCK1 | TC_CMR_ACPA_SET | TC_CMR_ACPC_CLEAR | TC_CMR_EEVT_XC0);	// must set TC_CMR_EEVT nonzero to get RB compare interrupts
 	tc_init(STEP_TC, STEP_TC_CHAN_UPPER, TC_CMR_WAVE | TC_CMR_WAVSEL_UP | TC_CMR_TCCLKS_TIMER_CLOCK1 | TC_CMR_BURST_XC2);
 	tc_set_block_mode(STEP_TC, TC_BMR_TC2XC2S_TIOA0);
-#  elif SAM4S
-	// Chain TC0 and TC2 together. TC0 provides the lower 16 bits, TC2 the upper 16 bits. CLOCK4 is MCLK/128.
-	tc_init(STEP_TC, STEP_TC_CHAN, TC_CMR_WAVE | TC_CMR_WAVSEL_UP | TC_CMR_TCCLKS_TIMER_CLOCK4 | TC_CMR_ACPA_SET | TC_CMR_ACPC_CLEAR | TC_CMR_EEVT_XC0);	// must set TC_CMR_EEVT nonzero to get RB compare interrupts
-	tc_init(STEP_TC, STEP_TC_CHAN_UPPER, TC_CMR_WAVE | TC_CMR_WAVSEL_UP | TC_CMR_TCCLKS_TIMER_CLOCK4 | TC_CMR_BURST_XC2);
-	tc_set_block_mode(STEP_TC, TC_BMR_TC2XC2S_TIOA0);
-#  endif
 
 	// Multiple sources claim there is a bug in both SAM4E and SAME70: the first time that the lower counter wraps round, the upper counter doesn't increment.
 	// Workaround from https://www.at91.com/viewtopic.php?t=24000: set up TC0 to generate an output pulse almost immediately
@@ -157,13 +150,13 @@ void StepTimer::Init() noexcept
 #endif
 }
 
-#if SAM4S || SAME70
+#if SAME70
 
 // Get the step timer clock count
 /*static*/ uint32_t StepTimer::GetTimerTicks() noexcept
 {
 	AtomicCriticalSectionLocker lock;
-	// The TCs on the SAM4S and SAME70 are only 16 bits wide, so we maintain the upper 16 bits in a chained counter
+	// The TCs on the SAME70 are only 16 bits wide, so we maintain the upper 16 bits in a chained counter
 	uint16_t highWord = STEP_TC->TC_CHANNEL[STEP_TC_CHAN_UPPER].TC_CV;		// get the timer high word
 	do
 	{
@@ -180,7 +173,7 @@ void StepTimer::Init() noexcept
 // Get the step timer clock count
 /*static*/ uint32_t StepTimer::GetTimerTicksWhenInterruptsDisabled() noexcept
 {
-	// The TCs on the SAM4S and SAME70 are only 16 bits wide, so we maintain the upper 16 bits in a chained counter
+	// The TCs on the SAME70 are only 16 bits wide, so we maintain the upper 16 bits in a chained counter
 	uint16_t highWord = STEP_TC->TC_CHANNEL[STEP_TC_CHAN_UPPER].TC_CV;		// get the timer high word
 	do
 	{
@@ -592,7 +585,7 @@ void StepTimer::CancelCallback() noexcept
 					pst->whenDue - GetTimerTicks(),
 # if SAME5x
 					((StepTc->INTENSET.reg & TC_INTFLAG_MC0) == 0)
-# elif SAME70 || SAM4E || SAM4S
+# elif SAME70 || SAM4E
 					((STEP_TC->TC_CHANNEL[STEP_TC_CHAN].TC_IER & TC_IER_CPBS) == 0)
 # endif
 						? "disabled" : "enabled");
@@ -600,7 +593,7 @@ void StepTimer::CancelCallback() noexcept
 		if (StepTc->CC[0].reg != pst->whenDue)
 # elif SAM4E
 		if (STEP_TC->TC_CHANNEL[STEP_TC_CHAN].TC_RB != pst->whenDue)
-# elif SAME70 || SAM4S
+# elif SAME70
 		if (STEP_TC->TC_CHANNEL[STEP_TC_CHAN].TC_RB != (uint16_t)pst->whenDue)
 # endif
 		{

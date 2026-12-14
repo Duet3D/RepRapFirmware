@@ -10,7 +10,7 @@
 #include <Platform/Tasks.h>
 #include <AppNotifyIndices.h>
 
-#if defined(I2C_IFACE) && (SAM4S || SAM4E)
+#if defined(I2C_IFACE) && SAM4E
 
 static bool i2cInitialised = false;
 
@@ -44,7 +44,7 @@ static IoPort i2cSclPort, i2cSdaPort;
 bool I2C::Init(const StringRef& reply) noexcept
 {
 #if defined(I2C_IFACE)
-# if SAM4S || SAM4E
+# if SAM4E
 	if (!i2cInitialised)
 	{
 		MutexLocker lock(Tasks::GetI2CMutex());
@@ -87,7 +87,7 @@ void I2C::Init() noexcept
 	(void)Init(dummyReply.GetRef());
 }
 
-#if defined(I2C_IFACE) && (SAM4S || SAM4E)
+#if defined(I2C_IFACE) && SAM4E
 
 #include "RTOSIface/RTOSIface.h"
 

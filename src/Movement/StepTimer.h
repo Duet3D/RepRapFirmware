@@ -67,7 +67,7 @@ public:
 	// Convert local time to movement time
 	static Ticks ConvertLocalToMovementTime(Ticks localTime) noexcept;
 
-	// Get the current tick count when we only need a 16-bit value. Faster than GetTimerTicks() on the SAM4S and SAME70.
+	// Get the current tick count when we only need a 16-bit value. Faster than GetTimerTicks() on the SAME70.
 	static uint16_t GetTimerTicks16() noexcept;
 
 	// Get the tick rate (can also access it directly as StepClockRate)
@@ -187,7 +187,7 @@ inline __attribute__((always_inline)) StepTimer::Ticks StepTimer::GetTimerTicksW
 // Sometimes we only need the lowest 16 bits of the step timer. On some processors this is faster than reading all 32 bits.
 inline __attribute__((always_inline)) uint16_t StepTimer::GetTimerTicks16() noexcept
 {
-#if SAME70 || SAM4S
+#if SAME70
 	return (uint16_t)STEP_TC->TC_CHANNEL[STEP_TC_CHAN].TC_CV;
 #else
 	return (uint16_t)GetTimerTicks();

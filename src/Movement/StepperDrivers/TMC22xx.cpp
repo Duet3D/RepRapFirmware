@@ -935,7 +935,7 @@ inline void TmcDriverState::SetupDMASend(uint8_t regNum, uint32_t regVal) noexce
 #if TMC22xx_USES_SERCOM
 	DmacManager::DisableChannel(DmacChanTmcTx);
 	DmacManager::DisableChannel(DmacChanTmcRx);
-#elif defined(SAM4E) || defined(SAM4S)
+#elif defined(SAM4E)
 	Pdc * const pdc = uart_get_pdc_base(uart);
 	pdc->PERIPH_PTCR = (PERIPH_PTCR_RXTDIS | PERIPH_PTCR_TXTDIS);	// disable the PDC
 #else
@@ -1000,7 +1000,7 @@ inline void TmcDriverState::SetupDMASend(uint8_t regNum, uint32_t regVal) noexce
 
 	DmacManager::EnableChannel(DmacChanTmcTx, DmacPrioTmcTx);
 	DmacManager::EnableChannel(DmacChanTmcRx, DmacPrioTmcRx);
-#elif defined(SAM4E) || defined(SAM4S)
+#elif defined(SAM4E)
 	pdc->PERIPH_TPR = reinterpret_cast<uint32_t>(sendData);
 	pdc->PERIPH_TCR = 12;											// number of bytes to send: 8 bytes send request + 4 bytes read IFCOUNT request
 
@@ -1019,7 +1019,7 @@ inline void TmcDriverState::SetupDMARead(uint8_t regNum) noexcept
 #if TMC22xx_USES_SERCOM
 	DmacManager::DisableChannel(DmacChanTmcTx);
 	DmacManager::DisableChannel(DmacChanTmcRx);
-#elif defined(SAM4E) || defined(SAM4S)
+#elif defined(SAM4E)
 	Pdc * const pdc = uart_get_pdc_base(uart);
 	pdc->PERIPH_PTCR = (PERIPH_PTCR_RXTDIS | PERIPH_PTCR_TXTDIS);	// disable the PDC
 #else
@@ -1054,7 +1054,7 @@ inline void TmcDriverState::SetupDMARead(uint8_t regNum) noexcept
 
 	DmacManager::EnableChannel(DmacChanTmcTx, DmacPrioTmcTx);
 	DmacManager::EnableChannel(DmacChanTmcRx, DmacPrioTmcRx);
-#elif defined(SAM4E) || defined(SAM4S)
+#elif defined(SAM4E)
 	pdc->PERIPH_TPR = reinterpret_cast<uint32_t>(sendData);
 	pdc->PERIPH_TCR = 4;											// send a 4 byte read data request
 

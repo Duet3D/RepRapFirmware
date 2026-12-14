@@ -1274,7 +1274,6 @@ void Platform::InitialiseInterrupts() noexcept
 	constexpr const char *_ecv_array resetReasons[8] = { "power up", "backup", "watchdog", "software",
 # ifdef DUET_NG
 	// On the SAM4E a watchdog reset may be reported as a user reset because of the capacitor on the NRST pin.
-	// The SAM4S is the same but the Duet Maestro has a diode in the reset circuit to avoid this problem.
 									"reset button or watchdog",
 # else
 									"reset button",
