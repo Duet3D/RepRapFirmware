@@ -2997,7 +2997,8 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 				moveLengthSquared += fsquare(ms.currentUserPosition[Z_AXIS] - initialUserPosition[Z_AXIS]);
 			}
 			const float moveLength = fastSqrtf(moveLengthSquared);
-			const float moveTime = moveLength/(ms.raw.feedRate * StepClockRate);		// this is a best-case time, often the move will take longer
+			// The move never runs slower than the minimum movement speed, and a time worked out from a lower feed rate would split it into millions of segments
+			const float moveTime = moveLength/(max<float>(ms.raw.feedRate, move.MinMovementSpeed()) * StepClockRate);		// this is a best-case time, often the move will take longer
 
 #if SUPPORT_LASER
 			if (machineType == MachineType::laser && isCoordinated && ms.laserPixelData.numPixels > 1)
@@ -3755,7 +3756,7 @@ void GCodes::NewSegmentableMoveAvailable(MovementState& ms) noexcept
 			moveLengthSquared += fsquare(ms.raw.coords[effectiveZAxis] - ms.initialCoords[effectiveZAxis]);
 		}
 		const float moveLength = fastSqrtf(moveLengthSquared);
-		const float moveTime = moveLength/(ms.raw.feedRate * StepClockRate);	// this is a best-case time, often the move will take longer
+		const float moveTime = moveLength/(max<float>(ms.raw.feedRate, reprap.GetMove().MinMovementSpeed()) * StepClockRate);	// this is a best-case time, often the move will take longer
 		ms.totalSegments = (unsigned int)max<long>(1, lrintf(min<float>(moveLength * kin.GetReciprocalMinSegmentLength(), moveTime * kin.GetSegmentsPerSecond())));
 	}
 	else
