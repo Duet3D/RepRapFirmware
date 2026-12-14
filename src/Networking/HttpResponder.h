@@ -89,7 +89,7 @@ private:
 	void ProcessMessage() noexcept;
 	void ProcessRequest() noexcept;
 	void RejectMessage(const char *_ecv_array s, unsigned int code = 500) noexcept;
-	bool SendFileInfo(bool quitEarly) noexcept;
+	void SendFileInfo(bool quitEarly) noexcept;
 	void AddCorsHeader() noexcept;
 
 #if HAS_MASS_STORAGE

@@ -117,7 +117,7 @@ bool HttpResponder::Spin() noexcept
 		return true;
 
 	case ResponderState::gettingFileInfo:
-		(void)SendFileInfo(millis() - startedProcessingRequestAt >= MaxFileInfoGetTime);
+		SendFileInfo(millis() - startedProcessingRequestAt >= MaxFileInfoGetTime);
 		return true;
 
 #if HAS_MASS_STORAGE
@@ -731,38 +731,36 @@ HttpSessionKey HttpResponder::GetSessionKey() const noexcept
 	return (val == nullptr) ? NoSessionKey : StrToU32(val);
 }
 
-// Called to process a FileInfo request, which may take several calls
-// Return true if complete
-bool HttpResponder::SendFileInfo(bool quitEarly) noexcept
+// Called to process a FileInfo request
+void HttpResponder::SendFileInfo(bool quitEarly) noexcept
 {
 	OutputBuffer *_ecv_null jsonResponse = nullptr;
-	bool gotFileInfo = (reprap.GetFileInfoResponse(nullptr, filenameBeingProcessed.c_str(), jsonResponse, quitEarly) != GCodeResult::notFinished);
-	if (gotFileInfo)
+	if (reprap.GetFileInfoResponse(nullptr, filenameBeingProcessed.c_str(), jsonResponse, quitEarly) == GCodeResult::notFinished)
 	{
-		// Got it - send the response now
-		outBuf->copy(	"HTTP/1.1 200 OK\r\n"
-						"Cache-Control: no-cache, no-store, must-revalidate\r\n"
-						"Pragma: no-cache\r\n"
-						"Expires: 0\r\n"
-						"Content-Type: application/json\r\n"
-					);
-		outBuf->catf("Content-Length: %u\r\n", (jsonResponse != nullptr) ? jsonResponse->Length() : 0);
-		AddCorsHeader();
-		outBuf->cat("Connection: close\r\n\r\n");
-		outBuf->Append(jsonResponse);
-		if (outBuf->HadOverflow())
-		{
-			OutputBuffer::ReleaseAll(outBuf);
-			ReportOutputBufferExhaustion(__FILE__, __LINE__);
-			gotFileInfo = false;
-		}
-		else
-		{
-			filenameBeingProcessed.Clear();
-			Commit();
-		}
+		return;
 	}
-	return gotFileInfo;
+
+	filenameBeingProcessed.Clear();
+	outBuf->copy(	"HTTP/1.1 200 OK\r\n"
+					"Cache-Control: no-cache, no-store, must-revalidate\r\n"
+					"Pragma: no-cache\r\n"
+					"Expires: 0\r\n"
+					"Content-Type: application/json\r\n"
+				);
+	outBuf->catf("Content-Length: %u\r\n", (jsonResponse != nullptr) ? jsonResponse->Length() : 0);
+	AddCorsHeader();
+	outBuf->cat("Connection: close\r\n\r\n");
+	outBuf->Append(jsonResponse);
+	if (outBuf->HadOverflow())
+	{
+		ReportOutputBufferExhaustion(__FILE__, __LINE__);
+		outBuf->copy(serviceUnavailableResponse);
+		Commit(ResponderState::free, false);
+	}
+	else
+	{
+		Commit();
+	}
 }
 
 // Authenticate the client and return true on success including a new session key if supported
