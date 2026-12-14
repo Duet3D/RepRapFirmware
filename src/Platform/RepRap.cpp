@@ -1691,7 +1691,7 @@ OutputBuffer *_ecv_null RepRap::GetFileFragment(const GCodeBuffer *_ecv_null gb,
 #endif
 
 // Get information for the specified file, or the currently printing file (if 'filename' is null or empty), in JSON format
-// Return GCodeResult::Warning if the file doesn't exist, else GCodeResult::ok or GCodeResult::notFinished
+// Return GCodeResult::Warning if the file doesn't exist, GCodeResult::error if quitEarly is set and no output buffer is available, else GCodeResult::ok or GCodeResult::notFinished
 GCodeResult RepRap::GetFileInfoResponse(const GCodeBuffer *_ecv_null gb, c_string _ecv_null filename, OutputBuffer *_ecv_null &response, bool quitEarly) noexcept
 {
 	const bool specificFile = (filename != nullptr && filename[0] != 0);
@@ -1724,7 +1724,7 @@ GCodeResult RepRap::GetFileInfoResponse(const GCodeBuffer *_ecv_null gb, c_strin
 
 	if (!OutputBuffer::Allocate(response, false))
 	{
-		return GCodeResult::notFinished;
+		return quitEarly ? GCodeResult::error : GCodeResult::notFinished;
 	}
 
 	StartJsonResponse(gb, response);

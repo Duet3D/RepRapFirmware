@@ -20,7 +20,7 @@ const size_t KoFirst = 3;
 
 const char *_ecv_array const overflowResponse = "overflow";
 const char *_ecv_array const badEscapeResponse = "bad escape";
-const char serviceUnavailableResponse[] = "HTTP/1.1 503 Service Unavailable\r\n\r\n";
+const char serviceUnavailableResponse[] = "HTTP/1.1 503 Service Unavailable\r\n";
 static_assert(ARRAY_SIZE(serviceUnavailableResponse) <= OUTPUT_BUFFER_SIZE, "OUTPUT_BUFFER_SIZE too small");
 
 const uint32_t HttpReceiveTimeout = 2000;
@@ -747,32 +747,34 @@ HttpSessionKey HttpResponder::GetSessionKey() const noexcept
 void HttpResponder::SendFileInfo(bool quitEarly) noexcept
 {
 	OutputBuffer *_ecv_null jsonResponse = nullptr;
-	if (reprap.GetFileInfoResponse(nullptr, filenameBeingProcessed.c_str(), jsonResponse, quitEarly) == GCodeResult::notFinished)
+	const GCodeResult rslt = reprap.GetFileInfoResponse(nullptr, filenameBeingProcessed.c_str(), jsonResponse, quitEarly);
+	if (rslt == GCodeResult::notFinished)
 	{
 		return;
 	}
 
 	filenameBeingProcessed.Clear();
-	outBuf->copy(	"HTTP/1.1 200 OK\r\n"
-					"Cache-Control: no-cache, no-store, must-revalidate\r\n"
-					"Pragma: no-cache\r\n"
-					"Expires: 0\r\n"
-					"Content-Type: application/json\r\n"
-				);
-	outBuf->catf("Content-Length: %u\r\n", (jsonResponse != nullptr) ? jsonResponse->Length() : 0);
-	AddCorsHeader();
-	outBuf->cat("Connection: close\r\n\r\n");
-	outBuf->Append(jsonResponse);
-	if (outBuf->HadOverflow())
+	if (rslt != GCodeResult::error)
 	{
-		ReportOutputBufferExhaustion(__FILE__, __LINE__);
-		outBuf->copy(serviceUnavailableResponse);
-		Commit(ResponderState::free, false);
+		outBuf->copy(	"HTTP/1.1 200 OK\r\n"
+						"Cache-Control: no-cache, no-store, must-revalidate\r\n"
+						"Pragma: no-cache\r\n"
+						"Expires: 0\r\n"
+						"Content-Type: application/json\r\n"
+					);
+		outBuf->catf("Content-Length: %u\r\n", (jsonResponse != nullptr) ? jsonResponse->Length() : 0);
+		AddCorsHeader();
+		outBuf->cat("Connection: close\r\n\r\n");
+		outBuf->Append(jsonResponse);
+		if (!outBuf->HadOverflow())
+		{
+			Commit();
+			return;
+		}
 	}
-	else
-	{
-		Commit();
-	}
+
+	ReportOutputBufferExhaustion(__FILE__, __LINE__);
+	SendServiceUnavailable();
 }
 
 // Authenticate the client and return true on success including a new session key if supported
@@ -1141,8 +1143,7 @@ void HttpResponder::SendJsonResponse(const char *_ecv_array command) noexcept
 		ReportOutputBufferExhaustion(__FILE__, __LINE__);
 
 		// We know that we have an output buffer, but it may be too short to send a long reply, so send a short one
-		outBuf->copy(serviceUnavailableResponse);
-		Commit(ResponderState::free, false);
+		SendServiceUnavailable();
 		return;
 	}
 
@@ -1179,8 +1180,7 @@ void HttpResponder::SendJsonResponse(const char *_ecv_array command) noexcept
 		ReportOutputBufferExhaustion(__FILE__, __LINE__);
 
 		// We know that we have an output buffer, but it may be too short to send a long reply, so send a short one
-		outBuf->copy(serviceUnavailableResponse);
-		Commit(ResponderState::free, false);
+		SendServiceUnavailable();
 		return;
 	}
 
@@ -1279,8 +1279,8 @@ void HttpResponder::ProcessRequest() noexcept
 			outBuf->cat("\r\n");
 			if (outBuf->HadOverflow())
 			{
-				OutputBuffer::ReleaseAll(outBuf);
 				ReportOutputBufferExhaustion(__FILE__, __LINE__);
+				SendServiceUnavailable();
 			}
 			else
 			{
@@ -1664,6 +1664,15 @@ void HttpResponder::AddCorsHeader() noexcept
 	{
 		outBuf->catf("Access-Control-Allow-Origin: %s\r\n", reprap.GetNetwork().GetCorsSite());
 	}
+}
+
+// Send a 503 reply and close the connection. It fits in the first buffer of outBuf, so it can be sent when no more buffers are available
+void HttpResponder::SendServiceUnavailable() noexcept
+{
+	outBuf->copy(serviceUnavailableResponse);
+	AddCorsHeader();
+	outBuf->cat("\r\n");
+	Commit(ResponderState::free, false);
 }
 
 // Static data

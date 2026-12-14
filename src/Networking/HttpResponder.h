@@ -92,6 +92,7 @@ private:
 	void RejectMessage(const char *_ecv_array s, unsigned int code = 500) noexcept;
 	void SendFileInfo(bool quitEarly) noexcept;
 	void AddCorsHeader() noexcept;
+	void SendServiceUnavailable() noexcept;
 
 #if HAS_MASS_STORAGE
 	void DoUpload() noexcept;
