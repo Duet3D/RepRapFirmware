@@ -244,8 +244,9 @@ public:
 	SegmentedMoveState segMoveState;
 	bool pausedInMacro;												// if we are paused then this is true if we paused while fileGCode was executing a macro
 	bool positionMayBeInaccurate;									// set when a move that can stop short of its commanded target (endstop/probe/stall/raw) or a special move that bypasses the user position is queued, so the position is re-read at the next standstill
-	bool jogReadAheadSaved;											// true while jogging during a feed hold: readAheadPosition holds the user position the held stream had reached, to be restored on release
+	bool jogReadAheadSaved;											// true while jogging during a feed hold: readAheadPosition and readAheadCoords hold the position the held stream had reached, to be restored on release
 	float readAheadPosition[MaxAxes];								// the user position the held stream had reached when the first jog of a feed hold was accepted
+	float readAheadCoords[MaxAxes];									// the machine coordinates belonging to readAheadPosition
 
 	static void SetInitialMotorPositions(const float initialPosition[MaxAxesPlusExtruders]) noexcept;
 	static void SaveEndpointsBeforeSimulating() noexcept;

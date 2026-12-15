@@ -77,6 +77,15 @@ enum class PauseState : uint8_t
 	cancelling
 };
 
+// What an input task has asked the Main task to do about a feed hold. There is one request at a time, because holding, releasing and aborting exclude each other
+enum class FeedHoldRequest : uint8_t
+{
+	none = 0,
+	hold,				// an urgent M25.1 was seen
+	stopAndAbort,		// an urgent M25.1 S1 was swallowed
+	release				// an urgent M24 was swallowed
+};
+
 struct M585Settings
 {
 	size_t axisNumber;			// the axis we are moving
@@ -151,7 +160,7 @@ public:
 
 	PauseState GetPauseState() const noexcept { return pauseState; }
 	bool IsFlashing() const noexcept { return isFlashing; }						// Is a new firmware binary going to be flashed?
-	void RequestStopAndAbort() noexcept { stopAndAbortRequested = true; }		// Ask the Main task to perform the M25.1 S1 stop-and-abort, called from input tasks
+	void RequestFeedHoldAction(FeedHoldRequest request) noexcept;				// Ask the Main task to hold, release or stop and abort, called from input tasks
 	bool IsFeedHoldTriggerActive() const noexcept { return feedHoldTriggerActive; }	// Is the input of a feed hold trigger still active? May be called from input tasks
 
 	bool IsFlashingPanelDue() const noexcept
@@ -766,7 +775,7 @@ private:
 	// Firmware update
 	Bitmap<uint8_t> firmwareUpdateModuleMap;	// Bitmap of firmware modules to be updated
 	bool isFlashing;							// Is a new firmware binary going to be flashed?
-	std::atomic<bool> stopAndAbortRequested = false;	// Set by an input task when it swallowed an urgent M25.1 S1 that the Main task must carry out
+	std::atomic<FeedHoldRequest> feedHoldRequest = FeedHoldRequest::none;	// Set by an input task when it swallowed an urgent command that the Main task must carry out
 	std::atomic<bool> feedHoldTriggerActive = false;	// Set by CheckTriggers while the level of a feed hold trigger is active, read by input tasks
 	bool holdRestorePointSaved = false;			// True once the current feed hold has been offered to the pause restore point
 #if SUPPORT_PANELDUE_FLASH

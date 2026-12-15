@@ -1431,7 +1431,7 @@ void GCodes::DiscardJobReadAhead() noexcept
 
 // Decide what to do with a G0/G1 while a feed hold is active. The job stream is suspended and macros wait. An interactive move becomes a jog that runs
 // ahead of the held moves, so the user position switches from where the held stream had got to in its read-ahead to where the machine actually stands;
-// GCodes::Spin restores the read-ahead position when the hold is released, by which time the machine is on its way back to the held position
+// the release restores the read-ahead position, by which time the machine is on its way back to the held position
 bool GCodes::AllowJogWhileHeld(GCodeBuffer& gb, const StringRef& reply, GCodeResult& result) noexcept
 {
 	if (gb.IsFileChannel() || !reprap.GetMove().IsFeedHoldActive())
@@ -1465,10 +1465,14 @@ bool GCodes::AllowJogWhileHeld(GCodeBuffer& gb, const StringRef& reply, GCodeRes
 		result = GCodeResult::error;
 		return false;
 	}
-	if (!ms.jogReadAheadSaved)
+	if (!ms.jogReadAheadSaved && ms.segmentsLeft == 0)				// a move still waiting in the move buffer must go to the Move task before its coordinates are replaced
 	{
+		// The machine coordinates switch along with the user position, because allocating an axis and segmenting a move both start from them
 		memcpyf(ms.readAheadPosition, ms.currentUserPosition, MaxAxes);
-		GetHeldUserPosition(ms, ms.currentUserPosition);
+		memcpyf(ms.readAheadCoords, ms.raw.coords, MaxAxes);
+		reprap.GetMove().GetHeldPosition(ms, ms.raw.coords);
+		reprap.GetMove().InverseAxisAndBedTransform(ms.raw.coords, ms.currentTool);
+		ToolOffsetInverseTransform(ms);
 		ms.jogReadAheadSaved = true;
 	}
 	return true;
@@ -1503,7 +1507,7 @@ void GCodes::SaveHoldRestorePoints() noexcept
 }
 
 // After a feed hold during which jogs ran, the machine is on its way back to the held position, so the held streams carry on from where their read-ahead had got to.
-// Must run before the job channel executes again, which is why the M24 handler calls it directly rather than leaving it to the next Spin
+// Must run before the job channel executes again, so both places that release a hold call it directly behind the release
 void GCodes::RestoreReadAheadPositions() noexcept
 {
 	for (MovementState& ms : moveStates)
@@ -1511,8 +1515,18 @@ void GCodes::RestoreReadAheadPositions() noexcept
 		if (ms.jogReadAheadSaved)
 		{
 			memcpyf(ms.currentUserPosition, ms.readAheadPosition, MaxAxes);
+			memcpyf(ms.raw.coords, ms.readAheadCoords, MaxAxes);
 			ms.jogReadAheadSaved = false;
 		}
+	}
+}
+
+// The latest request counts, except that nothing replaces a stop-and-abort that the Main task has not carried out yet
+void GCodes::RequestFeedHoldAction(FeedHoldRequest request) noexcept
+{
+	FeedHoldRequest current = feedHoldRequest.load();
+	while (current != FeedHoldRequest::stopAndAbort && !feedHoldRequest.compare_exchange_weak(current, request))
+	{
 	}
 }
 

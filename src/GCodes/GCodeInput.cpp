@@ -156,11 +156,12 @@ bool RegularGCodeInput::CheckForUrgentCommand(char c) noexcept
 			break;
 
 		case GCodeInputState::doingMCode24:
-			// A plain M24 while a feed hold is active only has to release the hold. Do it here and swallow the command,
-			// because the channel it arrived on may be the one whose macro the hold has stopped, in which case the queued copy would never run
+			// A plain M24 while a feed hold is active only has to release the hold. Swallow the command, because the channel it arrived on may be the one
+			// whose macro the hold has stopped, in which case the queued copy would never run. The main task does the release, because the held streams
+			// must get their read-ahead positions back before any of them executes again and only the main task can guarantee that order
 			if ((c < ' ' || c == ';') && reprap.GetMove().IsFeedHoldActive() && !reprap.GetGCodes().IsFeedHoldTriggerActive())
 			{
-				reprap.GetMove().ReleaseFeedHold();
+				reprap.GetGCodes().RequestFeedHoldAction(FeedHoldRequest::release);
 				Reset();
 				return true;
 			}
@@ -178,9 +179,9 @@ bool RegularGCodeInput::CheckForUrgentCommand(char c) noexcept
 		case GCodeInputState::doingMCode251:
 			if (c <= ' ' || c == ';')
 			{
-				// Feed hold requested, with or without parameters. Stop the motion now because the GCodeBuffer may be blocked by a move,
+				// Feed hold requested, with or without parameters. Have the main task stop the motion now because the GCodeBuffer may be blocked by a move,
 				// and let the command execute again from the queue, which repeats the hold harmlessly or performs the S1 stop-and-abort
-				reprap.GetMove().FeedHold();
+				reprap.GetGCodes().RequestFeedHoldAction(FeedHoldRequest::hold);
 			}
 			state = (c == ' ') ? GCodeInputState::doingMCode251space : GCodeInputState::doingCode;
 			break;
@@ -197,7 +198,7 @@ bool RegularGCodeInput::CheckForUrgentCommand(char c) noexcept
 			if (c < ' ' || c == ';')
 			{
 				// Stop-and-abort requested. The channel may be the one whose macro is to be aborted, so the queued copy would never run; hand it to the main task instead
-				reprap.GetGCodes().RequestStopAndAbort();
+				reprap.GetGCodes().RequestFeedHoldAction(FeedHoldRequest::stopAndAbort);
 				Reset();
 				return true;
 			}
@@ -687,6 +688,20 @@ bool NetworkGCodeInput::Put(const char *_ecv_array buf) noexcept
 				Put(buf[i]);
 			}
 			return true;
+		}
+
+		// A full buffer usually means that the channel is blocked, which is when an urgent command matters most, so look for one without storing anything.
+		// Handling one empties the buffer, which makes room for what follows it, such as the M999 after M112
+		for (size_t i = 0; i < len; i++)
+		{
+			if (CheckForUrgentCommand(buf[i]))
+			{
+				for (size_t j = i + 1; j < len; j++)
+				{
+					Put(buf[j]);
+				}
+				return true;
+			}
 		}
 	}
 	return false;

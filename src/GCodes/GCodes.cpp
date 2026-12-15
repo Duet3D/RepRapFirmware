@@ -469,9 +469,27 @@ void GCodes::Spin() noexcept
 		ms.RefreshMachineCoordinates();
 	}
 
-	if (stopAndAbortRequested.exchange(false))
+	switch (feedHoldRequest.exchange(FeedHoldRequest::none))
 	{
+	case FeedHoldRequest::hold:
+		reprap.GetMove().FeedHold();
+		break;
+
+	case FeedHoldRequest::stopAndAbort:
 		StopAndAbortMotion(*AutoPauseGCode());		// no channel of a user is the requester, so every macro goes
+		break;
+
+	case FeedHoldRequest::release:
+		// No channel may execute between the release and the restore, else a held stream starts its next move from the jog position
+		if (!feedHoldTriggerActive)
+		{
+			reprap.GetMove().ReleaseFeedHold();
+			RestoreReadAheadPositions();
+		}
+		break;
+
+	case FeedHoldRequest::none:
+		break;
 	}
 
 	if (reprap.GetMove().IsFeedHoldActive())
@@ -481,7 +499,7 @@ void GCodes::Spin() noexcept
 	else
 	{
 		holdRestorePointSaved = false;
-		RestoreReadAheadPositions();				// covers a release by the urgent command scanner, which runs outside this task
+		RestoreReadAheadPositions();				// does nothing after a release or a pause, which deal with the saved positions themselves; it keeps a saved position from outliving its hold
 	}
 
 #if NUM_ASYNC_CHANNELS != 0
@@ -1533,6 +1551,7 @@ bool GCodes::DoEmergencyPause() noexcept
 		TaskCriticalSectionLocker lock;
 
 		const bool movesSkipped = reprap.GetMove().LowPowerOrStallPause(ms);
+		ms.jogReadAheadSaved = false;				// the restore point is the position to come back to now, not the read-ahead of the held stream
 		const bool waitingMoveSkipped = !movesSkipped && ms.segmentsLeft != 0 && ms.raw.filePos != noFilePosition;
 		if (movesSkipped)
 		{
@@ -6014,6 +6033,9 @@ const MovementState& GCodes::GetCurrentMovementState(const ObjectExplorationCont
 void GCodes::AllocateAxes(const GCodeBuffer& gb, MovementState& ms, AxesBitmap axes, ParameterLettersBitmap axLetters) THROWS(GCodeException)
 {
 	//debugPrintf("Allocating axes %04" PRIx32 " letters %08" PRIx32 " command %u\n", axes.GetRaw(), axLetters.GetRaw(), gb.GetCommandNumber());
+	const AxesBitmap axesOwnedBefore = ms.GetAxesAndExtrudersOwned() & AxesBitmap::MakeLowestNBits(numVisibleAxes);
+	float coordsBefore[MaxAxes];
+	memcpyf(coordsBefore, ms.raw.coords, MaxAxes);
 	const LogicalDrivesBitmap badDrives = ms.AllocateAxes(axes, axLetters);
 	//debugPrintf("alloc done\n");
 	if (!badDrives.IsEmpty())
@@ -6030,6 +6052,11 @@ void GCodes::AllocateAxes(const GCodeBuffer& gb, MovementState& ms, AxesBitmap a
 				badDrives.GetRaw(), ms.GetNumber(), axLetters.GetRaw());
 		}
 		gb.ThrowGCodeException("Drive %c is already used by a different motion system", (unsigned int)axisLetters[badDrives.LowestSetBit()]);
+	}
+	if (ms.jogReadAheadSaved)
+	{
+		// Allocating reads the axes we owned already back from the end of the queue, but while jogging during a feed hold they stand where the hold or the last jog left them
+		axesOwnedBefore.Iterate([&ms, &coordsBefore](unsigned int axis, unsigned int) noexcept { ms.raw.coords[axis] = coordsBefore[axis]; });
 	}
 	UpdateUserPositionFromMachinePosition(gb, ms);
 }
