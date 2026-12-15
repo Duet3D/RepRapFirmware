@@ -8,6 +8,12 @@
 #include "Fan.h"
 #include <Platform/RepRap.h>
 #include <GCodes/GCodeBuffer/GCodeBuffer.h>
+#include <Heating/Heat.h>
+#include <Platform/Event.h>
+
+#if SUPPORT_CAN_EXPANSION
+# include <CAN/CanInterface.h>
+#endif
 
 // Object model table and functions
 // Note: if using GCC version 7.3.1 20180622 and lambda functions are used in this table, you must compile this file with option -std=gnu++17.
@@ -26,6 +32,7 @@ constexpr ObjectModelTableEntry Fan::objectModelTable[] =
 	{ "frequency",			OBJECT_MODEL_FUNC((int32_t)self->pwmFreq), 														ObjectModelEntryFlags::none },
 	{ "max",				OBJECT_MODEL_FUNC(self->maxVal, 2), 															ObjectModelEntryFlags::none },
 	{ "min",				OBJECT_MODEL_FUNC(self->minVal, 2), 															ObjectModelEntryFlags::none },
+	{ "monitor",			OBJECT_MODEL_FUNC_IF(self->IsTachoMonitored(), self, 2), 										ObjectModelEntryFlags::none },
 	{ "name",				OBJECT_MODEL_FUNC(self->name), 																	ObjectModelEntryFlags::none },
 	{ "requestedValue",		OBJECT_MODEL_FUNC(self->val, 2), 																ObjectModelEntryFlags::live },
 	{ "rpm",				OBJECT_MODEL_FUNC(self->GetRPM()), 																ObjectModelEntryFlags::liveNotPanelDue },
@@ -36,9 +43,14 @@ constexpr ObjectModelTableEntry Fan::objectModelTable[] =
 	{ "highTemperature",	OBJECT_MODEL_FUNC_IF(self->sensorsMonitored.IsNonEmpty(), self->triggerTemperatures[1], 1), 	ObjectModelEntryFlags::none },
 	{ "lowTemperature",		OBJECT_MODEL_FUNC_IF(self->sensorsMonitored.IsNonEmpty(), self->triggerTemperatures[0], 1), 	ObjectModelEntryFlags::none },
 	{ "sensors",			OBJECT_MODEL_FUNC(self->sensorsMonitored),														ObjectModelEntryFlags::none },	// empty if not thermostatic
+
+	// 2. Fan.monitor members
+	{ "max",				OBJECT_MODEL_FUNC((int32_t)self->tachoMaxRpm), 													ObjectModelEntryFlags::none },
+	{ "min",				OBJECT_MODEL_FUNC((int32_t)self->tachoMinRpm), 													ObjectModelEntryFlags::none },
+	{ "spinUpTime",			OBJECT_MODEL_FUNC(0.001f * (float)self->tachoSpinUpTime, 1), 									ObjectModelEntryFlags::none },
 };
 
-constexpr uint8_t Fan::objectModelTableDescriptor[] = { 2, 10, 3 };
+constexpr uint8_t Fan::objectModelTableDescriptor[] = { 3, 11, 3, 3 };
 
 DEFINE_GET_OBJECT_MODEL_TABLE(Fan)
 
@@ -49,7 +61,9 @@ Fan::Fan(unsigned int fanNum) noexcept
 	  maxVal(1.0),										// 100% maximum fan speed
 	  tachoPulsesPerRev(DefaultFanTachoPulsesPerRev),
 	  pwmFreq(DefaultFanPwmFreq),
-	  blipTime(DefaultFanBlipTime)
+	  blipTime(DefaultFanBlipTime),
+	  tachoMinRpm(0), tachoMaxRpm(0), tachoSpinUpTime(DefaultTachoSpinUpTime),
+	  whenTurnedOn(0), wasRunning(false), tachoErrorRaised(false)
 {
 	triggerTemperatures[0] = triggerTemperatures[1] = DefaultHotEndFanTemperature;
 }
@@ -190,6 +204,124 @@ bool Fan::Configure(unsigned int mcode, size_t fanNum, GCodeBuffer& gb, const St
 	}
 
 	return seen;
+}
+
+// Get the address of the board that this fan is connected to
+CanAddress Fan::GetBoardAddress() const noexcept
+{
+#if SUPPORT_CAN_EXPANSION
+	return CanInterface::GetCanAddress();
+#else
+	return 0;
+#endif
+}
+
+// Set or report the tacho monitoring parameters of this fan
+GCodeResult Fan::ConfigureTachoMonitor(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
+{
+	bool seen = false;
+	if (gb.Seen('R'))
+	{
+		uint32_t limits[2] = { 0 };
+		size_t numLimits = ARRAY_SIZE(limits);
+		gb.GetUnsignedArray(limits, numLimits, false);
+		if (limits[1] != 0 && limits[1] < limits[0])
+		{
+			reply.copy("maximum RPM must not be lower than minimum RPM");
+			return GCodeResult::error;
+		}
+
+		// A remote fan has no reading until its board has sent the first fans report, so only a local fan can be checked here
+		if ((limits[0] != 0 || limits[1] != 0) && GetRPM() < 0 && GetBoardAddress() == Fan::GetBoardAddress())
+		{
+			reply.printf("Fan %u has no tacho input", fanNumber);
+			return GCodeResult::error;
+		}
+
+		tachoMinRpm = limits[0];
+		tachoMaxRpm = limits[1];
+		seen = true;
+	}
+
+	if (gb.Seen('B'))
+	{
+		tachoSpinUpTime = (uint32_t)(max<float>(gb.GetFValue(), 0.0) * SecondsToMillis);
+		seen = true;
+	}
+
+	if (seen)
+	{
+		wasRunning = false;
+		tachoErrorRaised = false;
+		reprap.FansUpdated();
+	}
+	else if (!IsTachoMonitored())
+	{
+		reply.printf("Fan %u tacho monitoring is disabled", fanNumber);
+	}
+	else
+	{
+		reply.printf("Fan %u tacho monitoring: minimum %" PRIu32 " RPM, ", fanNumber, tachoMinRpm);
+		if (tachoMaxRpm != 0)
+		{
+			reply.catf("maximum %" PRIu32 " RPM, ", tachoMaxRpm);
+		}
+		reply.catf("spin-up time %.1f seconds", (double)((float)tachoSpinUpTime * MillisToSeconds));
+	}
+	return GCodeResult::ok;
+}
+
+// Check the tacho reading of this fan. This is called from the Main task
+void Fan::CheckTacho() noexcept
+{
+	if (!IsTachoMonitored())
+	{
+		return;
+	}
+
+	if (GetPwm() <= 0.0)
+	{
+		wasRunning = false;
+		tachoErrorRaised = false;
+		return;
+	}
+
+	const uint32_t now = millis();
+	if (!wasRunning)
+	{
+		wasRunning = true;
+		whenTurnedOn = now;
+	}
+
+	const int32_t rpm = GetRPM();
+	if (rpm < 0 || now - whenTurnedOn < tachoSpinUpTime)
+	{
+		return;
+	}
+
+	if ((uint32_t)rpm >= tachoMinRpm && (tachoMaxRpm == 0 || (uint32_t)rpm <= tachoMaxRpm))
+	{
+		tachoErrorRaised = false;
+	}
+	else if (!tachoErrorRaised)
+	{
+		// The event is raised only once per excursion, because the queue would take every new RPM reading as a different event
+		tachoErrorRaised = true;
+		uint16_t param = (uint16_t)min<int32_t>(rpm, Event::TachoErrorRpmMask);
+		if (reprap.GetHeat().SwitchOffHeatersUsingSensors(sensorsMonitored))
+		{
+			param |= Event::TachoErrorHeatersOff;
+		}
+
+		if (tachoMaxRpm == 0)
+		{
+			Event::AddEvent(EventType::tacho_error, param, GetBoardAddress(), fanNumber, "expected at least %" PRIu32, tachoMinRpm);
+		}
+		else
+		{
+			Event::AddEvent(EventType::tacho_error, param, GetBoardAddress(), fanNumber, "expected %" PRIu32 " to %" PRIu32, tachoMinRpm, tachoMaxRpm);
+		}
+	}
 }
 
 // Set the PWM. 'speed' is in the interval 0.0..1.0.

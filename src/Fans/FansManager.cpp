@@ -60,9 +60,16 @@ bool FansManager::CheckFans(bool checkSensors) noexcept
 	bool thermostaticFanRunning = false;
 	for (Fan* fan : fans)
 	{
-		if (fan != nullptr && fan->Check(checkSensors))
+		if (fan != nullptr)
 		{
-			thermostaticFanRunning = true;
+			if (fan->Check(checkSensors))
+			{
+				thermostaticFanRunning = true;
+			}
+			if (checkSensors)
+			{
+				fan->CheckTacho();
+			}
 		}
 	}
 	return thermostaticFanRunning;
@@ -172,6 +179,20 @@ bool FansManager::ConfigureFan(unsigned int mcode, size_t fanNum, GCodeBuffer& g
 	}
 
 	return fan->Configure(mcode, fanNum, gb, reply, error);
+}
+
+// Set or report the tacho monitoring parameters of a fan
+GCodeResult FansManager::ConfigureTachoMonitor(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
+{
+	const uint32_t fanNum = gb.GetLimitedUIValue('P', MaxFans);
+	auto fan = FindFan(fanNum);
+	if (fan.IsNull())
+	{
+		reply.printf("Fan number %u not found", (unsigned int)fanNum);
+		return GCodeResult::error;
+	}
+
+	return fan->ConfigureTachoMonitor(gb, reply);
 }
 
 float FansManager::GetFanValue(size_t fanNum) const noexcept

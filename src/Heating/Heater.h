@@ -124,6 +124,7 @@ public:
 	void SetAsChamberHeater() noexcept { SetFunction(HeaterFunction::chamber); }
 
 	bool IsCoolingDevice() const noexcept { return model.IsInverted(); }
+	int GetSensorNumber() const noexcept { return sensorNumber; }
 
 protected:
 	DECLARE_OBJECT_MODEL_WITH_ARRAYS
@@ -148,7 +149,6 @@ protected:
 	virtual GCodeResult StartAutoTune(const StringRef& reply, bool seenA, float ambientTemp) noexcept = 0;
 	virtual void ApplyExtrusionFeedForward(float newExtrusionPwmBoost, float newTempBoost, bool isNonPrintingMove) noexcept = 0;
 
-	int GetSensorNumber() const noexcept { return sensorNumber; }
 	int GetAmbientSensorNumber() const noexcept { return ambientSensorNumber; }
 	void SetSensorNumber(int sn) noexcept;
 	void SetAmbientSensorNumber(int sn) noexcept { ambientSensorNumber = sn; }

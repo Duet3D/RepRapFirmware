@@ -782,7 +782,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 
 		GCodeResult result;
 		if (   gb.GetCommandFraction() > 0
-			&& code != 25 && code != 36 && code != 201 && code != 260 && code != 261 && code != 505
+			&& code != 25 && code != 36 && code != 106 && code != 201 && code != 260 && code != 261 && code != 505
 #if SUPPORT_SCANNING_PROBES
 			&& code != 558
 #endif
@@ -1855,6 +1855,11 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				break;
 
 			case 106: // Set/report fan values
+				if (gb.GetCommandFraction() == 1)
+				{
+					result = reprap.GetFansManager().ConfigureTachoMonitor(gb, reply);
+				}
+				else
 				{
 					bool seenFanNum = false;
 					uint32_t fanNum;

@@ -25,6 +25,7 @@ public:
 	GCodeResult SetFanParameters(bool setFreq, PwmFrequency freq, bool setPpr, float ppr, const StringRef& reply) noexcept override;
 	GCodeResult ReportPortDetails(const StringRef& str) const noexcept override;
 	void UpdateFromRemote(CanAddress src, const FanReport& report) noexcept override;
+	CanAddress GetBoardAddress() const noexcept override { return boardNumber; }
 #if SUPPORT_REMOTE_COMMANDS
 	bool IsLocal() const noexcept override { return false; }
 #endif

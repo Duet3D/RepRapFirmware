@@ -50,6 +50,10 @@ public:
 	// If no relevant parameters are found, print the existing ones to 'reply' and return false.
 	bool Configure(unsigned int mcode, size_t fanNum, GCodeBuffer& gb, const StringRef& reply, bool& error) THROWS(GCodeException);
 
+	GCodeResult ConfigureTachoMonitor(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);	// set or report the tacho monitoring parameters (M106.1)
+	void CheckTacho() noexcept;										// raise a tacho error event if the fan is running outside its allowed RPM range
+	virtual CanAddress GetBoardAddress() const noexcept;			// the address of the board that the fan is connected to
+
 	float GetConfiguredPwm() const noexcept { return val; }			// returns the configured PWM. Actual PWM may be different, e.g. due to blipping or for thermostatic fans.
 
 	GCodeResult SetPwm(float speed, const StringRef& reply) noexcept;
@@ -81,6 +85,19 @@ protected:
 	uint32_t blipTime;										// how long we blip the fan for, in milliseconds
 	SensorsBitmap sensorsMonitored;
 	AutoStringHandle name;
+
+private:
+	static constexpr uint32_t DefaultTachoSpinUpTime = 3000;	// milliseconds
+
+	bool IsTachoMonitored() const noexcept { return tachoMinRpm != 0 || tachoMaxRpm != 0; }
+
+	// Variables that control tacho monitoring
+	uint32_t tachoMinRpm;									// the lowest RPM allowed while the fan is running
+	uint32_t tachoMaxRpm;									// the highest RPM allowed, or 0 if there is no upper limit
+	uint32_t tachoSpinUpTime;								// how long the fan is given to get into the allowed range after it is turned on, in milliseconds
+	uint32_t whenTurnedOn;
+	bool wasRunning;
+	bool tachoErrorRaised;									// true if the current excursion has been reported already
 };
 
 #endif /* SRC_FAN_H_ */

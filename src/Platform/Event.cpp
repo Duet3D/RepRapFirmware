@@ -110,7 +110,7 @@ inline Event::Event(Event *_ecv_null p_next, EventType et, uint16_t p_param, Can
 	{
 		vars.InsertNewParameter("D", ExpressionValue((int32_t)(ep->deviceNumber)));
 		vars.InsertNewParameter("B", ExpressionValue((int32_t)(ep->boardAddress)));		// always include B so that the same macros can be used on all Duets
-		vars.InsertNewParameter("P", ExpressionValue((int32_t)(ep->param)));
+		vars.InsertNewParameter("P", ExpressionValue((int32_t)((ep->type == EventType::tacho_error) ? ep->param & TachoErrorRpmMask : ep->param)));
 	}
 }
 
@@ -133,6 +133,9 @@ inline Event::Event(Event *_ecv_null p_next, EventType et, uint16_t p_param, Can
 
 		case EventType::board_over_temperature:
 			return PrintPausedReason::boardOverTemperature;
+
+		case EventType::tacho_error:
+			return ((ep->param & TachoErrorHeatersOff) != 0) ? PrintPausedReason::tachoError : PrintPausedReason::dontPause;
 
 		default:
 			break;
@@ -251,6 +254,14 @@ inline Event::Event(Event *_ecv_null p_next, EventType et, uint16_t p_param, Can
 			str.printf("Undervoltage: voltage %.1fV", (double)((float)ep->param * 0.1));
 #endif
 			return WarningMessage;
+
+		case EventType::tacho_error:
+			str.printf("Fan %u tacho error: %u RPM, %s", ep->deviceNumber, (unsigned int)(ep->param & TachoErrorRpmMask), ep->text.c_str());
+			if ((ep->param & TachoErrorHeatersOff) != 0)
+			{
+				str.cat(", its heaters were switched off");
+			}
+			return ErrorMessage;
 
 		case EventType::expansion_timeout:
 			str.printf("Expansion board %u stopped sending status", ep->boardAddress);

@@ -135,6 +135,7 @@ public:
 
 	GCodeResult SetActiveOrStandby(int heater, const Tool *_ecv_null tool, bool active, const StringRef& reply) noexcept;	// Turn a heater on
 	void SwitchOff(int heater) noexcept;								// Turn off a specific heater
+	bool SwitchOffHeatersUsingSensors(SensorsBitmap sensors) noexcept;	// Turn off the heaters controlled by any of these sensors, returning true if a heater was on
 	void SetFanFeedForwardPwm(unsigned int heater, float fanPwm) const noexcept;
 	void SetExtrusionFeedForward(unsigned int heater, float pwmBoost, float tempBoost, bool isNonPrintingMove) const noexcept;
 

@@ -31,6 +31,7 @@ public:
 	bool CheckFans(bool checkSensors) noexcept;
 	GCodeResult ConfigureFanPort(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);
 	bool ConfigureFan(unsigned int mcode, size_t fanNum, GCodeBuffer& gb, const StringRef& reply, bool& error) THROWS(GCodeException);
+	GCodeResult ConfigureTachoMonitor(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);
 	float GetFanValue(size_t fanNum) const noexcept;
 	GCodeResult SetFanValue(size_t fanNum, float speed, const StringRef& reply) noexcept;
 	float SetFanValue(size_t fanNum, float speed) noexcept;

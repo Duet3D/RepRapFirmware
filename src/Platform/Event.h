@@ -39,6 +39,10 @@ class Event
 public:
 	DECLARE_FREELIST_NEW_DELETE(Event)
 
+	// The parameter of a tacho error event holds the RPM reading and a flag
+	static constexpr uint16_t TachoErrorRpmMask = 0x7FFF;
+	static constexpr uint16_t TachoErrorHeatersOff = 0x8000;	// set if the heaters cooled by the fan were switched off
+
 	// Get a description of the current event and return the appropriate message type
 	static MessageType GetTextDescription(const StringRef& str) noexcept;
 

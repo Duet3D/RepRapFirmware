@@ -23,7 +23,8 @@ enum class PrintPausedReason : uint8_t
 	stall = 7,
 	lowVoltage = 8,
 	driverError = 9,
-	boardOverTemperature = 10
+	boardOverTemperature = 10,
+	tachoError = 11
 };
 
 #endif /* SRC_PLATFORM_PRINTPAUSEDREASON_H_ */

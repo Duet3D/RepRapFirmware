@@ -838,6 +838,27 @@ void Heat::SwitchOff(int heater) noexcept
 	}
 }
 
+bool Heat::SwitchOffHeatersUsingSensors(SensorsBitmap sensors) noexcept
+{
+	bool switchedOff = false;
+	for (int heater = 0; heater < (int)MaxHeaters; heater++)
+	{
+		bool wasOn;
+		{
+			const auto h = FindHeater(heater);
+			wasOn = h.IsNotNull() && h->GetSensorNumber() >= 0 && sensors.IsBitSet((unsigned int)h->GetSensorNumber())
+					&& (h->GetStatus() == HeaterStatus::active || h->GetStatus() == HeaterStatus::standby || h->GetStatus() == HeaterStatus::tuning);
+		}
+
+		if (wasOn)
+		{
+			SwitchOff(heater);
+			switchedOff = true;
+		}
+	}
+	return switchedOff;
+}
+
 void Heat::SwitchOffAll(bool includingChamberAndBed) noexcept
 {
 	ReadLocker lock(heatersLock);
