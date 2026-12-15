@@ -105,6 +105,7 @@
 #  define ALTCP_MBEDTLS_SESSION_CACHE_SIZE  4
 # else
 #  define ALTCP_MBEDTLS_SESSION_CACHE_SIZE  2	// must match MBEDTLS_SSL_CACHE_DEFAULT_MAX_ENTRIES
+#  define ALTCP_MBEDTLS_GROUPS              { MBEDTLS_SSL_IANA_TLS_GROUP_SECP256R1, MBEDTLS_SSL_IANA_TLS_GROUP_NONE }	// P-256 is the only curve the PUKCC accelerates
 # endif
 #else
 # define LWIP_ALTCP              0

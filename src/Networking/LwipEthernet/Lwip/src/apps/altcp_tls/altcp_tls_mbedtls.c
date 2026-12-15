@@ -890,6 +890,11 @@ altcp_tls_create_config(int is_server, u8_t cert_count, u8_t pkey_count, int hav
 
   mbedtls_ssl_conf_authmode(&conf->conf, ALTCP_MBEDTLS_AUTHMODE);
 
+#ifdef ALTCP_MBEDTLS_GROUPS
+  static const uint16_t altcp_mbedtls_groups[] = ALTCP_MBEDTLS_GROUPS;
+  mbedtls_ssl_conf_groups(&conf->conf, altcp_mbedtls_groups);
+#endif
+
   mbedtls_ssl_conf_rng(&conf->conf, mbedtls_ctr_drbg_random, &altcp_tls_entropy_rng->ctr_drbg);
 #if ALTCP_MBEDTLS_LIB_DEBUG != LWIP_DBG_OFF
   mbedtls_ssl_conf_dbg(&conf->conf, altcp_mbedtls_debug, NULL);

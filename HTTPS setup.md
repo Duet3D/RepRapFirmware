@@ -23,7 +23,7 @@ Which key curve and cipher suites a board accepts depends on the interface that 
 | Board and interface | TLS terminated by | TLS version | Certificate key curve | ECDHE groups | Cipher suites |
 |---------------------|-------------------|-------------|-----------------------|--------------|---------------|
 | Duet 3 MB6HC / MB6XD, Ethernet | RRF (SAME70) | 1.3 only | P-256 or **P-384** | P-256, P-384, X25519 | `TLS_AES_128_GCM_SHA256`, `TLS_AES_256_GCM_SHA384` |
-| Duet 3 Mini 5+, Ethernet | RRF (SAME54) | 1.3 only | **P-256 only** | P-256 only | `TLS_AES_128_GCM_SHA256` |
+| Duet 3 Mini 5+, Ethernet | RRF (SAME54) | 1.3 only | **P-256 only** (issuing CA may be P-256 or P-384 from RRF 3.7.2) | P-256 only | `TLS_AES_128_GCM_SHA256`, from RRF 3.7.2 also `TLS_AES_256_GCM_SHA384` |
 | Duet 3 MB6HC with Duet 3 WiFi module (ESP32-S3), WiFi firmware 2.4.0 or later | WiFi firmware | 1.2 only | P-256 or **P-384** | P-256, P-384 | `TLS_ECDHE_ECDSA_WITH_AES_128_GCM_SHA256`, `TLS_ECDHE_ECDSA_WITH_AES_256_GCM_SHA384` |
 | Duet 3 Mini 5+ WiFi, ESP32 module variant, WiFi firmware 2.4.0 or later | WiFi firmware | 1.2 only | P-256 or **P-384** | P-256, P-384 | as above |
 | Duet 3 Mini 5+ WiFi, ESP8266 module variant | - | no TLS | - | - | - |
@@ -31,7 +31,9 @@ Which key curve and cipher suites a board accepts depends on the interface that 
 | Duet 2 Ethernet (W5500) | - | no TLS | - | - | - |
 | Any board in SBC mode | DuetWebServer (DSF 3.3 or later) | OS defaults (1.2 and 1.3) | own certificate, EC or RSA | OS defaults | OS defaults |
 
-**Summary:** a P-256 certificate works on every interface that supports TLS at all. P-384 works everywhere except the Duet 3 Mini 5+ Ethernet interface, which is P-256 only because the SAME54 build omits SHA-384 and the P-384 curve to save flash and RAM. If you want one certificate that works on all boards, use P-256.
+**Summary:** a P-256 certificate works on every interface that supports TLS at all. A P-384 server key works everywhere except the Duet 3 Mini 5+ Ethernet interface, whose hardware accelerator handles P-256 only. If you want one certificate that works on all boards, use P-256.
+
+The curve of the server key and the curve of the CA that issued the certificate are separate things. From RRF 3.7.2 the Mini 5+ Ethernet interface accepts a P-256 certificate issued by a P-384 CA (signed with ecdsa-with-SHA384); earlier versions fail to load such a certificate and leave the TLS protocols disabled. This matters for certificates from a public CA: from 15 March 2027 Chrome 164 and later reject chains to a publicly trusted root that contain a P-256 CA key, while P-256 server keys stay valid. Self-signed certificates and private CAs that you import yourself are not covered by that change.
 
 Notes on the table:
 
@@ -244,7 +246,9 @@ Or double-click `server.crt` -> **Install Certificate** -> **Local Machine** -> 
 | `cannot open /sys/server.crt` error message | File missing or wrong name/path on SD card |
 | `cannot open /sys/server.key` error message | File missing or wrong name/path on SD card |
 | `failed to create TLS config` error message | Mismatched key/certificate pair, or unsupported format - regenerate both files |
-| `failed to create TLS config` on a Duet 3 Mini 5+ with a certificate that works on other boards | The key is P-384; the Mini 5+ Ethernet interface accepts P-256 only - regenerate with `prime256v1` |
+| `failed to create TLS config` on a Duet 3 Mini 5+ with a certificate that works on other boards | The key is P-384; the Mini 5+ Ethernet interface accepts P-256 only - regenerate with `prime256v1`. Before RRF 3.7.2 the same happens when the certificate was issued by a P-384 CA - update the firmware |
+| HTTPS port refuses connections although `server.crt` is present (Ethernet) | `server.crt` or `server.key` is larger than 2048 bytes and was not loaded - shorten the chain |
+| `M586` reports HTTPS as enabled but every handshake fails on a Duet 3 Mini 5+ (Ethernet) | The certificate chain is too long: server certificate plus intermediates must stay below about 1000 bytes in DER form - install the server certificate alone |
 | Browser warning after importing certificate | SAN in the certificate does not match the hostname/IP you are connecting to - regenerate with the correct `-addext "subjectAltName=..."` value |
 | FTPS/TelnetS not working after `M586 P1/P2 S1 T1` | The same certificate and key loaded for HTTPS is reused for all TLS protocols - ensure it was loaded successfully first |
 | (WiFi) `TLS: not supported on this WiFi firmware version` | WiFi firmware is older than 2.4.0, or running on an ESP8266 module. Update WiFi firmware. |
@@ -259,6 +263,7 @@ Or double-click `server.crt` -> **Install Certificate** -> **Local Machine** -> 
 - Only PEM-encoded keys and certificates are supported. DER-encoded files will not work.
 - The private key must **not** be password-protected (no passphrase).
 - The server certificate **must** use an EC key on the P-256 (secp256r1 / prime256v1) or P-384 (secp384r1) curve, subject to the per-board limits in [Board and interface capabilities](#board-and-interface-capabilities). RSA keys are not accepted.
+- On the Ethernet interface `server.crt` and `server.key` may each be at most 2048 bytes. `server.crt` may hold a chain (server certificate first, then intermediates). On the Duet 3 Mini 5+ the whole chain must fit a 1024-byte TLS record, so server certificate plus intermediates must stay below about 1000 bytes in DER form.
 - On the WiFi path, RSA, DHE_RSA, ECDH_\*, ECDHE_RSA key exchanges and all curves outside P-256/P-384 are disabled at compile time. The ESP32-S3 has hardware AES, SHA and big-number acceleration for the remaining operations.
 - All modern browsers and TLS clients support P-256 and AES-128-GCM.
 
