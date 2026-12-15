@@ -822,10 +822,21 @@ void DriveMovement::CheckSegment(unsigned int line, MoveSegment *seg) noexcept
 
 #if SUPPORT_REMOTE_COMMANDS
 
+// The main board reverts us to a whole number of steps from the move start and drops its own step fraction, so we must not keep one either
 void DriveMovement::StopDriverFromRemote() noexcept
 {
-	int32_t dummy;
-	(void)StopLogicalDrive(dummy, StepTimer::GetMovementTimerTicks());
+	AtomicCriticalSectionLocker lock;
+	int32_t netStepsTaken;
+	if (StopLogicalDrive(netStepsTaken, StepTimer::GetTimerTicks()))
+	{
+#if SUPPORT_PHASE_STEPPING
+		if (IsPhaseStepEnabled())
+		{
+			currentMotorPosition = positionAtMoveStart + netStepsTaken;		// phase stepping truncates currentMotorPosition, round it like the main board
+		}
+#endif
+		distanceCarriedForwards = 0.0;
+	}
 }
 
 #endif

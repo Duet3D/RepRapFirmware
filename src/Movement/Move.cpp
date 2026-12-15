@@ -3121,7 +3121,7 @@ void Move::StepDrivers(uint32_t now) noexcept
 	}
 
 	// Calculate the next step times. We must do this even if no local drivers are stepping in case endstops or Z probes are active.
-	PrepareForNextSteps(dm, flags, now);
+	PrepareForNextSteps(dm, now);
 #else
 # if SUPPORT_SLOW_DRIVERS											// if supporting slow drivers
 	if ((driversStepping & slowDriversBitmap) != 0)					// if using some slow drivers
@@ -3137,7 +3137,7 @@ void Move::StepDrivers(uint32_t now) noexcept
 		StepPins::StepDriversHigh(driversStepping);					// step drivers high
 		lastStepPulseTime = StepTimer::GetTimerTicks();
 
-		PrepareForNextSteps(dm, flags, now);
+		PrepareForNextSteps(dm, now);
 
 		while (StepTimer::GetTimerTicks() - lastStepPulseTime < GetSlowDriverStepHighClocks()) {}
 		StepPins::StepDriversLow(driversStepping);					// step drivers low
@@ -3150,7 +3150,7 @@ void Move::StepDrivers(uint32_t now) noexcept
 # if SAME70
 		__DSB();													// without this the step pulse can be far too short
 # endif
-		PrepareForNextSteps(dm, flags, now);
+		PrepareForNextSteps(dm, now);
 		StepPins::StepDriversLow(driversStepping);					// step drivers low
 	}
 #endif
@@ -3176,7 +3176,7 @@ void Move::StepDrivers(uint32_t now) noexcept
 
 // Prepare each DM that we generated a step for for the next step
 // This is called only by the step ISR
-void Move::PrepareForNextSteps(DriveMovement *stopDm, MovementFlags flags, uint32_t now) noexcept
+void Move::PrepareForNextSteps(DriveMovement *stopDm, uint32_t now) noexcept
 {
 	for (DriveMovement *_ecv_null dm2 = activeDMs; dm2 != stopDm; dm2 = dm2->nextDM)
 	{
@@ -3190,8 +3190,8 @@ void Move::PrepareForNextSteps(DriveMovement *stopDm, MovementFlags flags, uint3
 #endif
 				{
 # if SUPPORT_CAN_EXPANSION
-					flags |= dm2->segmentFlags;
-					if (unlikely(!flags.checkEndstops && dm2->driversNormallyUsed == 0))
+					// Test the flags of each DM, a remote drive of another motion system may be due in the same interrupt
+					if (unlikely(!dm2->segmentFlags.checkEndstops && dm2->driversNormallyUsed == 0))
 					{
 						dm2->TakeStepsAndCalcStepTimeRarely(now);
 					}
@@ -3205,7 +3205,7 @@ void Move::PrepareForNextSteps(DriveMovement *stopDm, MovementFlags flags, uint3
 			}
 		}
 # if SUPPORT_CAN_EXPANSION
-		else if (unlikely(!flags.checkEndstops && dm2->driversNormallyUsed == 0))
+		else if (unlikely(!dm2->segmentFlags.checkEndstops && dm2->driversNormallyUsed == 0))
 		{
 			dm2->TakeStepsAndCalcStepTimeRarely(now);
 		}
@@ -3378,6 +3378,7 @@ bool Move::StopAxisOrExtruder(bool executingMove, size_t logicalDrive, uint32_t 
 		// Otherwise we will pick up the wrong machine position when setting position after homing or probing.
 		// Ideally we would revert local drivers too, then we would execute this code unconditionally.
 		dm.currentMotorPosition = dm.positionAtMoveStart + netStepsTaken;
+		dm.distanceCarriedForwards = 0.0;			// the remote drivers drop their fraction when stopped, so the next move must start from whole steps on both sides
 	}
 #endif
 	return wakeAsyncSender;
