@@ -63,7 +63,7 @@ Fan::Fan(unsigned int fanNum) noexcept
 	  pwmFreq(DefaultFanPwmFreq),
 	  blipTime(DefaultFanBlipTime),
 	  tachoMinRpm(0), tachoMaxRpm(0), tachoSpinUpTime(DefaultTachoSpinUpTime),
-	  whenTurnedOn(0), wasRunning(false), tachoErrorRaised(false)
+	  whenTurnedOn(0), whenOutOfRange(0), wasRunning(false), outOfRange(false), tachoErrorRaised(false)
 {
 	triggerTemperatures[0] = triggerTemperatures[1] = DefaultHotEndFanTemperature;
 }
@@ -252,6 +252,7 @@ GCodeResult Fan::ConfigureTachoMonitor(GCodeBuffer& gb, const StringRef& reply) 
 	if (seen)
 	{
 		wasRunning = false;
+		outOfRange = false;
 		tachoErrorRaised = false;
 		reprap.FansUpdated();
 	}
@@ -282,6 +283,7 @@ void Fan::CheckTacho() noexcept
 	if (GetPwm() <= 0.0)
 	{
 		wasRunning = false;
+		outOfRange = false;
 		tachoErrorRaised = false;
 		return;
 	}
@@ -296,14 +298,22 @@ void Fan::CheckTacho() noexcept
 	const int32_t rpm = GetRPM();
 	if (rpm < 0 || now - whenTurnedOn < tachoSpinUpTime)
 	{
+		outOfRange = false;
 		return;
 	}
 
 	if ((uint32_t)rpm >= tachoMinRpm && (tachoMaxRpm == 0 || (uint32_t)rpm <= tachoMaxRpm))
 	{
+		outOfRange = false;
 		tachoErrorRaised = false;
 	}
-	else if (!tachoErrorRaised)
+	else if (!outOfRange)
+	{
+		// A single bad reading must not trip the monitor, so the RPM has to stay out of range for TachoErrorConfirmTime
+		outOfRange = true;
+		whenOutOfRange = now;
+	}
+	else if (!tachoErrorRaised && now - whenOutOfRange >= TachoErrorConfirmTime)
 	{
 		// The event is raised only once per excursion, because the queue would take every new RPM reading as a different event
 		tachoErrorRaised = true;

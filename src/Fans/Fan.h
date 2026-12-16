@@ -88,6 +88,7 @@ protected:
 
 private:
 	static constexpr uint32_t DefaultTachoSpinUpTime = 3000;	// milliseconds
+	static constexpr uint32_t TachoErrorConfirmTime = 1000;		// how long the RPM must stay out of range before it is an error, in milliseconds
 
 	bool IsTachoMonitored() const noexcept { return tachoMinRpm != 0 || tachoMaxRpm != 0; }
 
@@ -96,7 +97,9 @@ private:
 	uint32_t tachoMaxRpm;									// the highest RPM allowed, or 0 if there is no upper limit
 	uint32_t tachoSpinUpTime;								// how long the fan is given to get into the allowed range after it is turned on, in milliseconds
 	uint32_t whenTurnedOn;
+	uint32_t whenOutOfRange;								// when the current excursion started
 	bool wasRunning;
+	bool outOfRange;
 	bool tachoErrorRaised;									// true if the current excursion has been reported already
 };
 
