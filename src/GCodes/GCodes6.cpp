@@ -614,6 +614,7 @@ GCodeResult GCodes::StraightProbe(GCodeBuffer& gb, const StringRef& reply) THROW
 	ParameterLettersBitmap axisLettersSeen;
 #endif
 
+	const Move& move = reprap.GetMove();
 	for (size_t axis = 0; axis < numVisibleAxes; axis++)
 	{
 		const char c = axisLetters[axis];
@@ -627,7 +628,7 @@ GCodeResult GCodes::StraightProbe(GCodeBuffer& gb, const StringRef& reply) THROW
 			// - If prefixed by G53 add the ToolOffset that will be subtracted below in ToolOffsetTransform as we ignore any offsets when G53 is active
 			// - otherwise add current workplace offsets so we go where the user expects to go
 			// comparable to how DoStraightMove/DoArcMove does it
-			float axisTarget = gb.GetDistance();
+			float axisTarget = (move.IsAxisNistRotational(axis)) ? gb.GetFValue() : gb.GetDistance();
 			if (gb.LatestMachineState().axesRelative)
 			{
 				axisTarget += ms.currentUserPosition[axis];

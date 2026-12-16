@@ -74,6 +74,7 @@ GCodeResult GCodes::SetPositions(GCodeBuffer& gb, const StringRef& reply) THROWS
 	// Don't wait for the machine to stop if only extruder drives are being reset.
 	// This avoids blobs and seams when the gcode uses absolute E coordinates and periodically includes G92 E0.
 	ParameterLettersBitmap axisLettersMentioned = gb.AllParameters() & allAxisLetters;
+	Move& move = reprap.GetMove();
 	if (axisLettersMentioned.IsNonEmpty())
 	{
 		if (!LockCurrentMovementSystemAndWaitForStandstill(gb))	// lock movement and get current coordinates before we try to allocate any axes
@@ -92,7 +93,7 @@ GCodeResult GCodes::SetPositions(GCodeBuffer& gb, const StringRef& reply) THROWS
 		{
 			if (gb.Seen(axisLetters[axis]))
 			{
-				const float axisValue = gb.GetDistance();
+				const float axisValue = (move.IsAxisNistRotational(axis)) ? gb.GetFValue() : gb.GetDistance();
 				axesIncluded.SetBit(axis);
 				ms.currentUserPosition[axis] = axisValue;
 			}
@@ -115,7 +116,6 @@ GCodeResult GCodes::SetPositions(GCodeBuffer& gb, const StringRef& reply) THROWS
 	{
 		ToolOffsetTransform(ms);
 
-		Move& move = reprap.GetMove();
 		if (move.GetKinematics().LimitPosition(ms.raw.coords, nullptr, numVisibleAxes, axesIncluded, false, limitAxes) != LimitPositionResult::ok)
 		{
 			ToolOffsetInverseTransform(ms);					// make sure the limits are reflected in the user position
@@ -142,6 +142,7 @@ GCodeResult GCodes::SetPositions(GCodeBuffer& gb, const StringRef& reply) THROWS
 // Note that M206 offsets are actually negative offsets.
 GCodeResult GCodes::OffsetAxes(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
 {
+	const Move& move = reprap.GetMove();
 	bool seen = false;
 	for (size_t axis = 0; axis < numVisibleAxes; axis++)
 	{
@@ -157,7 +158,7 @@ GCodeResult GCodes::OffsetAxes(GCodeBuffer& gb, const StringRef& reply) THROWS(G
 				return GCodeResult::ok;
 			}
 #endif
-			workplaceCoordinates[GetMovementState(gb).currentCoordinateSystem][axis] = -gb.GetDistance();
+			workplaceCoordinates[GetMovementState(gb).currentCoordinateSystem][axis] = -((move.IsAxisNistRotational(axis)) ? gb.GetFValue() : gb.GetDistance());
 			seen = true;
 		}
 	}
@@ -171,7 +172,9 @@ GCodeResult GCodes::OffsetAxes(GCodeBuffer& gb, const StringRef& reply) THROWS(G
 		reply.printf("Axis offsets:");
 		for (size_t axis = 0; axis < numVisibleAxes; axis++)
 		{
-			reply.catf(" %c%.2f", axisLetters[axis], -(double)(gb.InverseConvertDistance(workplaceCoordinates[0][axis])));
+			const float rawOffset = workplaceCoordinates[0][axis];
+			const float offsetToPrint = (move.IsAxisNistRotational(axis)) ? rawOffset : gb.InverseConvertDistance(rawOffset);
+			reply.catf(" %c%.2f", axisLetters[axis], -(double)offsetToPrint);
 		}
 	}
 
@@ -191,12 +194,13 @@ GCodeResult GCodes::GetSetWorkplaceCoordinates(GCodeBuffer& gb, const StringRef&
 		cs = ms.currentCoordinateSystem + 1;
 	}
 
+	const Move& move = reprap.GetMove();
 	bool seen = false;
 	for (size_t axis = 0; axis < numVisibleAxes; axis++)
 	{
 		if (gb.Seen(axisLetters[axis]))
 		{
-			const float coord = gb.GetDistance();
+			const float coord = (move.IsAxisNistRotational(axis)) ? gb.GetFValue() : gb.GetDistance();
 			if (!seen)
 			{
 				if (!LockAllMovementSystemsAndWaitForStandstill(gb))			// make sure the user coordinates are stable and up to date
@@ -228,7 +232,9 @@ GCodeResult GCodes::GetSetWorkplaceCoordinates(GCodeBuffer& gb, const StringRef&
 		reply.printf("Origin of workplace %" PRIu32 ":", cs);
 		for (size_t axis = 0; axis < numVisibleAxes; axis++)
 		{
-			reply.catf(" %c%.2f", axisLetters[axis], (double)gb.InverseConvertDistance(workplaceCoordinates[cs - 1][axis]));
+			const float rawOffset = workplaceCoordinates[cs - 1][axis];
+			const float offsetToPrint = (move.IsAxisNistRotational(axis)) ? rawOffset : gb.InverseConvertDistance(rawOffset);
+			reply.catf(" %c%.2f", axisLetters[axis], (double)offsetToPrint);
 		}
 	}
 	return GCodeResult::ok;
