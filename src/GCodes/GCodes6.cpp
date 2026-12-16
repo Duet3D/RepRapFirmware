@@ -773,7 +773,7 @@ GCodeResult GCodes::ProbeTool(GCodeBuffer& gb, const StringRef& reply) THROWS(GC
 
 	// Decide which way and how far to go
 	ToolOffsetTransform(ms);
-	m585Settings.probingLimit = (gb.Seen('R')) ? ms.raw.coords[m585Settings.axisNumber] + gb.GetDistance()
+	m585Settings.probingLimit = (gb.Seen('R')) ? ms.raw.coords[m585Settings.axisNumber] + ((rotational) ? gb.GetFValue() : gb.GetDistance())
 								: (gb.Seen('S') && gb.GetIValue() > 0) ? reprap.GetMove().AxisMinimum(m585Settings.axisNumber)
 									: reprap.GetMove().AxisMaximum(m585Settings.axisNumber);
 	if (m585Settings.useProbe)
