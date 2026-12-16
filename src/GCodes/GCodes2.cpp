@@ -1952,7 +1952,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				{
 					// Get the temperature to set
 					float temperature;
-					if (gb.Seen('R'))
+					if (code == 109 && gb.Seen('R'))
 					{
 						gb.LatestMachineState().waitWhileCooling = true;
 						temperature = gb.GetFValue();
