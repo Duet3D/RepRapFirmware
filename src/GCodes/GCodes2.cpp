@@ -2880,7 +2880,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 							// If the last move hasn't gone yet, update its feed rate if it is not a firmware retraction
 							if (ms.segmentsLeft != 0 && ms.raw.applyM220M221)
 							{
-								ms.raw.feedRate *= newSpeedFactor / ms.speedFactor;
+								ms.raw.feedRate *= ms.raw.inverseTimeMode ? ms.speedFactor / newSpeedFactor : newSpeedFactor / ms.speedFactor;	// in inverse time mode the feed rate is a duration
 							}
 							ms.speedFactor = newSpeedFactor;
 							reprap.MoveUpdated();

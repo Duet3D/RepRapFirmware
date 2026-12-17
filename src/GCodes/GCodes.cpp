@@ -2287,6 +2287,7 @@ void GCodes::LoadFeedrateFromGCode(GCodeBuffer& gb, MovementState& ms) THROWS(GC
 	else
 	{
 		ms.raw.applyM220M221 = false;
+		ms.raw.inverseTimeMode = false;
 		ms.raw.feedRate = ConvertSpeedFromMmPerMin(MaximumG0FeedRate);						// use maximum feed rate, the M203 parameters will limit it
 		ms.raw.usingStandardFeedrate = false;
 	}
@@ -2391,7 +2392,7 @@ bool GCodes::LoadExtrusionFromGCode(GCodeBuffer& gb, MovementState& ms) THROWS(G
 #endif
 					}
 				}
-				if (!(ms.raw.linearAxesMentioned || ms.raw.rotationalAxesMentioned) && ms.raw.usingStandardFeedrate)
+				if (!(ms.raw.linearAxesMentioned || ms.raw.rotationalAxesMentioned) && ms.raw.usingStandardFeedrate && !ms.raw.inverseTimeMode)
 				{
 					// For E3D: If the total mix ratio is greater than 1.0 then we should scale the feed rate accordingly, e.g. for dual serial extruder drives
 					ms.raw.feedRate *= totalMix;
@@ -3017,7 +3018,10 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 			}
 			const float moveLength = fastSqrtf(moveLengthSquared);
 			// The move never runs slower than the minimum movement speed, and a time worked out from a lower feed rate would split it into millions of segments
-			const float moveTime = moveLength/(max<float>(ms.raw.feedRate, move.MinMovementSpeed()) * StepClockRate);		// this is a best-case time, often the move will take longer
+			// In inverse time mode the feed rate is the move duration in step clocks
+			const float moveTime = ms.raw.inverseTimeMode
+									? min<float>(ms.raw.feedRate, moveLength / move.MinMovementSpeed()) / StepClockRate
+										: moveLength/(max<float>(ms.raw.feedRate, move.MinMovementSpeed()) * StepClockRate);		// this is a best-case time, often the move will take longer
 
 #if SUPPORT_LASER
 			if (machineType == MachineType::laser && isCoordinated && ms.laserPixelData.numPixels > 1)
@@ -3516,8 +3520,9 @@ bool GCodes::DoArcMove(GCodeBuffer& gb, bool clockwise) THROWS(GCodeException)
 	// For the arc to deviate up to MaxArcDeviation from the ideal, the segment length should be sqrtf(8 * arcRadius * MaxArcDeviation + fsquare(MaxArcDeviation))
 	// We leave out the square term because it is very small
 	// In CNC applications even very small deviations can be visible, so we use a smaller segment length at low speeds
+	const float arcSpeed = ms.raw.inverseTimeMode ? (ms.arcRadius * totalArc) / ms.raw.feedRate : ms.raw.feedRate;		// in inverse time mode the feed rate is the move duration
 	const float arcSegmentLength = constrain<float>
-									(	min<float>(fastSqrtf(8 * ms.arcRadius * MaxArcDeviation), ms.raw.feedRate * StepClockRate * (1.0/MaxArcSegmentsPerSec)),
+									(	min<float>(fastSqrtf(8 * ms.arcRadius * MaxArcDeviation), arcSpeed * StepClockRate * (1.0/MaxArcSegmentsPerSec)),
 										MinArcSegmentLength,
 										MaxArcSegmentLength
 									);
@@ -3566,6 +3571,11 @@ void GCodes::FinaliseMove(GCodeBuffer& gb, MovementState& ms) noexcept
 			ms.segMoveState = SegmentedMoveState::active;
 			gb.SetState(GCodeState::waitingForSegmentedMoveToGo);
 
+			if (ms.raw.inverseTimeMode)
+			{
+				ms.raw.feedRate /= ms.totalSegments;								// the inverse time duration is for the whole move
+			}
+
 			for (size_t extruder = 0; extruder < numExtruders; ++extruder)
 			{
 				ms.raw.coords[ExtruderToLogicalDrive(extruder)] /= ms.totalSegments;	// change the extrusion to extrusion per segment
@@ -3583,6 +3593,10 @@ void GCodes::FinaliseMove(GCodeBuffer& gb, MovementState& ms) noexcept
 		else
 		{
 			ms.segMoveState = SegmentedMoveState::inactive;
+			if (ms.raw.inverseTimeMode && ms.moveFractionToSkip < 1.0)
+			{
+				ms.raw.feedRate *= 1.0 - ms.moveFractionToSkip;					// a resumed move only has the rest of its duration left
+			}
 		}
 
 		ms.segmentsLeftToStartAt = ms.totalSegments;
