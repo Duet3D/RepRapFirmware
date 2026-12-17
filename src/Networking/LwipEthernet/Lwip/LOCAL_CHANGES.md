@@ -33,7 +33,7 @@ mbedTLS 3.6 LTS and extended for TLS 1.3 server operation.
 - Removed `#include "mbedtls/certs.h"` (dropped in 3.x).
 - Added `#define MBEDTLS_ALLOW_PRIVATE_ACCESS` for `out_left` access.
 - `mbedtls_pk_parse_key()` calls updated to include the RNG parameters
-  required by 3.x (`mbedtls_ctr_drbg_random`, `&ctr_drbg`).
+  required by 3.x (`mbedtls_psa_get_random`, `MBEDTLS_PSA_RANDOM_STATE`).
 - `session->data.start` -> `session->data.MBEDTLS_PRIVATE(start)`.
 - `MBEDTLS_SSL_MAX_CONTENT_LEN` -> `MBEDTLS_SSL_IN_CONTENT_LEN`.
 - Debug callback: `stdout` -> `NULL` (no stdout on bare-metal).
@@ -41,11 +41,18 @@ mbedTLS 3.6 LTS and extended for TLS 1.3 server operation.
 - Session save/load functions guarded with `#if defined(MBEDTLS_SSL_CLI_C)`
   since they are only meaningful for TLS clients.
 
-### 2. PSA crypto initialisation
+### 2. PSA crypto initialisation and RNG
 
-Added `psa_crypto_init()` call during TLS config setup when
-`MBEDTLS_PSA_CRYPTO_C` is defined.  Required by mbedTLS 3.x which uses
-PSA crypto internally even without `MBEDTLS_USE_PSA_CRYPTO`.
+Added `psa_crypto_init()` call during TLS config setup.  Required by
+mbedTLS 3.x which uses PSA crypto internally even without
+`MBEDTLS_USE_PSA_CRYPTO`.
+
+The upstream entropy + CTR_DRBG context is gone.  Every RNG parameter
+(`mbedtls_ssl_conf_rng`, `mbedtls_ssl_ticket_setup`, `mbedtls_pk_parse_key`)
+is `mbedtls_psa_get_random` with `MBEDTLS_PSA_RANDOM_STATE`, and LibMbedTls
+builds with `MBEDTLS_PSA_CRYPTO_EXTERNAL_RNG`, so the PSA RNG reads the
+TRNG directly.  `struct altcp_tls_entropy_rng` only keeps the reference
+count that guards `psa_crypto_init()`.
 
 ### 3. TLS 1.3 version enforcement
 
