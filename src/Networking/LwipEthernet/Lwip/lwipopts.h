@@ -122,6 +122,10 @@
 #define CHECKSUM_CHECK_UDP			0		// use hardware checking of incoming UDP checksums
 #define CHECKSUM_CHECK_TCP			0		// use hardware checking of incoming TCP checksums
 
+#define CHECKSUM_GEN_IP				0		// use hardware generation of outgoing IP checksums
+#define CHECKSUM_GEN_UDP			0		// use hardware generation of outgoing UDP checksums
+#define CHECKSUM_GEN_TCP			0		// use hardware generation of outgoing TCP checksums
+
 #define LWIP_DONT_PROVIDE_BYTEORDER_FUNCTIONS	1
 #define lwip_htons(_x)			__builtin_bswap16(_x)
 #define lwip_htonl(_x)			__builtin_bswap32(_x)

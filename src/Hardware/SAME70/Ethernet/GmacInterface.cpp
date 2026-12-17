@@ -760,6 +760,7 @@ void ethernetif_hardware_init() noexcept
 	gmac_enable_copy_all(GMAC, false);
 	gmac_disable_broadcast(GMAC, false);
 	GMAC->GMAC_NCFGR |= GMAC_NCFGR_RXCOEN;			// check IP, UDP and TCP checksums so that we don't need to do it in lwip
+	GMAC->GMAC_DCFGR |= GMAC_DCFGR_TXCOEN;			// generate IP, UDP and TCP checksums so that we don't need to do it in lwip
 
 #if SUPPORT_MULTICAST_DISCOVERY
 	// The multicast discovery responder needs every multicast frame, so put the MAC into receive-all-multicast mode.
