@@ -69,7 +69,7 @@ constexpr ObjectModelTableEntry MovementState::objectModelTable[] =
 	{ "printingAcceleration",	OBJECT_MODEL_FUNC(InverseConvertAcceleration(self->raw.maxPrintingAcceleration), 1),		ObjectModelEntryFlags::none },
 	{ "restorePoints",			OBJECT_MODEL_FUNC_ARRAY(1),																	ObjectModelEntryFlags::none },
 #if SUPPORT_COORDINATE_ROTATION
-	{ "rotation",				OBJECT_MODEL_FUNC(self, 2),																	ObjectModelEntryFlags::liveNotPanelDue },
+	{ "rotation",				OBJECT_MODEL_FUNC(self, 2),																	ObjectModelEntryFlags::none },
 #endif
 	{ "speedFactor",			OBJECT_MODEL_FUNC(self->speedFactor, 2),													ObjectModelEntryFlags::none },
 	{ "travelAcceleration",		OBJECT_MODEL_FUNC(InverseConvertAcceleration(self->raw.maxTravelAcceleration), 1),			ObjectModelEntryFlags::none },
@@ -94,8 +94,8 @@ constexpr ObjectModelTableEntry MovementState::objectModelTable[] =
 
 #if SUPPORT_COORDINATE_ROTATION
 	// 2. motionSystems[].rotation members
-	{ "angle",					OBJECT_MODEL_FUNC(self->g68Angle, 2),														ObjectModelEntryFlags::liveNotPanelDue },
-	{ "centre",					OBJECT_MODEL_FUNC_ARRAY(2),																	ObjectModelEntryFlags::liveNotPanelDue },
+	{ "angle",					OBJECT_MODEL_FUNC(self->g68Angle, 2),														ObjectModelEntryFlags::none },
+	{ "centre",					OBJECT_MODEL_FUNC_ARRAY(2),																	ObjectModelEntryFlags::none },
 #endif
 };
 
