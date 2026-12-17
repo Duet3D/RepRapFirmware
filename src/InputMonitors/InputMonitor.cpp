@@ -208,6 +208,7 @@ void InputMonitor::AnalogInterrupt(int32_t reading) noexcept
 		if (!ok)
 		{
 			reply.copy("Failed to set pin change interrupt");
+			Delete(msg.handle.all);					// the main board discards the handle when it gets the error
 			return GCodeResult::error;
 		}
 		return GCodeResult::ok;

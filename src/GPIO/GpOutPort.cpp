@@ -87,6 +87,8 @@ GCodeResult GpOutputPort::Configure(uint32_t gpioNumber, bool isServo, GCodeBuff
 			boardAddress = CanInterface::GetCanAddress();
 		}
 #endif
+		port.WriteAnalog(0.0);							// a released pin keeps its last level
+		lastPwm = 0.0;
 		port.Release();
 
 		if (!seenFreq)
@@ -120,6 +122,12 @@ GCodeResult GpOutputPort::Configure(uint32_t gpioNumber, bool isServo, GCodeBuff
 			port.SetFrequency(freq);			// we need to set the frequency even if it is a remote port because M280 uses it
 			reprap.StateUpdated();
 		}
+#if SUPPORT_CAN_EXPANSION
+		else
+		{
+			boardAddress = CanInterface::GetCanAddress();
+		}
+#endif
 		return rslt;
 	}
 
@@ -224,6 +232,8 @@ GCodeResult GpOutputPort::AssignFromRemote(uint32_t gpioPortNumber, const CanMes
 	{
 		// Creating or destroying a port
 		boardAddress = CanInterface::GetCanAddress();
+		port.WriteAnalog(0.0);							// a released pin keeps its last level
+		lastPwm = 0.0;
 		const bool ok = port.AssignPort(pinName.c_str(), reply, PinUsedBy::gpout, (isServo) ? PinAccess::servo : PinAccess::pwm);
 		if (ok && port.IsValid())
 		{

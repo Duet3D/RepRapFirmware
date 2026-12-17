@@ -694,6 +694,7 @@ GCodeResult Move::ConfigureDriverBrakePort(GCodeBuffer& gb, const StringRef& rep
 	if (gb.Seen('C'))
 	{
 		seen = true;
+		EngageBrake(driver);							// a released pin keeps its last level
 		if (!brakePorts[driver].AssignPort(gb, reply, PinUsedBy::gpout, PinAccess::write0))
 		{
 			return GCodeResult::error;
@@ -702,6 +703,26 @@ GCodeResult Move::ConfigureDriverBrakePort(GCodeBuffer& gb, const StringRef& rep
 		brakePorts[driver].SetFrequency(BrakePwmFrequency);
 # endif
 		motorOffDelays[driver] = brakeOffDelays[driver] = DefaultDelayAfterBrakeOn;
+
+		// The new port starts with the brake engaged and enabling an already enabled motor does not release it
+		bool motorEnergised = false;
+		for (size_t axisOrExtruder = 0; axisOrExtruder < MaxAxesPlusExtruders; axisOrExtruder++)
+		{
+			if (driverState[axisOrExtruder] != DriverStatus::disabled)
+			{
+				IterateLocalDrivers(axisOrExtruder, [driver, &motorEnergised](uint8_t localDriver) noexcept -> void
+									{
+										if (localDriver == driver)
+										{
+											motorEnergised = true;
+										}
+									});
+			}
+		}
+		if (motorEnergised && !brakeOffTimers[driver].IsRunning())		// if the timer runs, Spin releases the brake when it expires
+		{
+			DisengageBrake(driver);
+		}
 	}
 
 	uint32_t val;
@@ -2045,8 +2066,7 @@ GCodeResult Move::EutProcessM569Point7(const CanMessageGeneric& msg, const Strin
 		seen = true;
 		String<StringLength20> portName;
 		parser.GetStringParam('C', portName.GetRef());
-		//TODO use the following instead when we track the enable state of each driver individually
-		//if (!brakePorts[drive].AssignPort(portName.c_str(), reply, PinUsedBy::gpout, (driverDisabled[drive]) ? PinAccess::write0 : PinAccess::write1)) ...
+		EngageBrake(drive);								// a released pin keeps its last level
 		if (!brakePorts[drive].AssignPort(portName.c_str(), reply, PinUsedBy::gpout, PinAccess::write0))
 		{
 			return GCodeResult::error;
@@ -2054,6 +2074,10 @@ GCodeResult Move::EutProcessM569Point7(const CanMessageGeneric& msg, const Strin
 # if SUPPORT_BRAKE_PWM
 		brakePorts[drive].SetFrequency(BrakePwmFrequency);
 # endif
+		if (driverState[drive] != DriverStatus::disabled && !brakeOffTimers[drive].IsRunning())
+		{
+			DisengageBrake(drive);
+		}
 	}
 
 # if SUPPORT_BRAKE_PWM

@@ -183,6 +183,8 @@ void AuxDevice::Diagnostics(const StringRef& reply, unsigned int index) noexcept
 // Configure the Tx/!Rx port returning true if success
 bool AuxDevice::ConfigureDirectionPort(const char *_ecv_array pinName, const StringRef& reply) THROWS(GCodeException)
 {
+	// A transaction in progress would otherwise leave the old pin high, because the transmit-ended callback switches the new one
+	txNotRx.WriteDigital(false);
 	return txNotRx.AssignPort(pinName, reply, PinUsedBy::gpout, PinAccess::write0);
 }
 

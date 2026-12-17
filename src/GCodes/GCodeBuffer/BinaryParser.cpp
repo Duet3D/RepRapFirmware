@@ -321,7 +321,7 @@ void BinaryParser::SetDriverIdFromFloat(DriverId& did, float fval) THROWS(GCodeE
 	fval *= 10.0;
 	const int32_t ival = lrintf(fval);
 #if SUPPORT_CAN_EXPANSION
-	if (ival >= 0 && fabsf(fval - (float)ival) <= 0.002)
+	if (ival >= 0 && ival / 10 <= (int32_t)CanId::MaxCanAddress && fabsf(fval - (float)ival) <= 0.002)
 	{
 		did.boardAddress = ival/10;
 		did.localDriver = ival % 10;
@@ -832,13 +832,9 @@ template<typename T> void BinaryParser::GetArray(T arr[], size_t& length) THROWS
 		lastIndex = seenParameter->intValue - 1;
 		break;
 
-	case DataType::Null:
-		// The parameter letter was given without a value. Returning an empty array would make the caller act as if the parameter were absent
-		throw ConstructParseException("expected number after '%c'", seenParameter->letter);
-
 	default:
-		length = 0;
-		return;
+		// No value or a string. Returning an empty array would make the caller act as if the parameter were absent
+		throw ConstructParseException("expected number after '%c'", seenParameter->letter);
 	}
 
 	length = lastIndex + 1;

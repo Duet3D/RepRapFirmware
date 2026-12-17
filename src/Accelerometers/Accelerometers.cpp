@@ -384,6 +384,8 @@ GCodeResult Accelerometers::ConfigureAccelerometer(GCodeBuffer& gb, const String
 #endif
 			{
 				DeleteObject(accelerometer);	// we can have only one local accelerometer and we don't map multiple logical accelerometers to it
+				spiCsPort.Release();
+				irqPort.Release();
 			}
 			config.Clear();
 			reprap.SensorsUpdated();

@@ -260,17 +260,24 @@ GCodeResult MassStorage::ConfigureSdCard(GCodeBuffer& gb, const StringRef& reply
 	if (gb.Seen('C'))
 	{
 		const PinAccess accessNeeded[2] = { PinAccess::write1, PinAccess::read };
-		if (IoPort::AssignPorts(gb, reply, PinUsedBy::sdCard, 2, portAddresses, accessNeeded) == 0)
+		const bool hadPorts = sd1Ports[0].IsValid();
+		const bool ok = IoPort::AssignPorts(gb, reply, PinUsedBy::sdCard, 2, portAddresses, accessNeeded) != 0;
+
+		// A refusal released the ports that M950 D1 assigned before, so the slot must not keep using them. The built-in slot of v1.02 and later boards has no ports here
+		if (ok || hadPorts)
+		{
+			sd_mmc_change_cs_pin(1, sd1Ports[0].GetPin());
+			info[1].cdPin = sd1Ports[1].GetPin();
+			if (info[1].cdPin == NoPin)
+			{
+				info[1].cardState = CardDetectState::present;
+			}
+			reprap.VolumesUpdated();
+		}
+		if (!ok)
 		{
 			return GCodeResult::error;
 		}
-		sd_mmc_change_cs_pin(1, sd1Ports[0].GetPin());
-		info[1].cdPin = sd1Ports[1].GetPin();
-		if (info[1].cdPin == NoPin)
-		{
-			info[1].cardState = CardDetectState::present;
-		}
-		reprap.VolumesUpdated();
 	}
 	else
 	{

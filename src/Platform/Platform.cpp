@@ -4020,6 +4020,7 @@ float Platform::GetLaserPwm() const noexcept
 
 bool Platform::AssignLaserPin(GCodeBuffer& gb, const StringRef& reply)
 {
+	SetLaserPwm(0);										// a released pin keeps its last level
 	if (!laserPort.AssignPort(gb, reply, PinUsedBy::laser, PinAccess::pwm))
 	{
 		return false;

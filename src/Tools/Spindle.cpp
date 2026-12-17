@@ -51,10 +51,21 @@ GCodeResult Spindle::Configure(uint32_t spindleNumber, GCodeBuffer& gb, const St
 	if (gb.Seen('C'))
 	{
 		seen = true;
+
+		// Released pins keep their last level, so switch the spindle off first
+		onOffPort.WriteDigital(false);
+		reverseNotForwardPort.WriteDigital(false);
+		pwmPort.WriteAnalog(0.0);
+		currentRpm = 0;
+		state = SpindleState::stopped;
+		reprap.SpindlesUpdated();
+
 		IoPort *_ecv_from const ports[] = { &pwmPort, &onOffPort, &reverseNotForwardPort };
 		const PinAccess access[] = { PinAccess::pwm, PinAccess::write0, PinAccess::write0 };
 		if (IoPort::AssignPorts(gb, reply, PinUsedBy::spindle, 3, ports, access) == 0)
 		{
+			state = SpindleState::unconfigured;
+			reprap.SpindlesUpdated();
 			return GCodeResult::error;
 		}
 	}

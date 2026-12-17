@@ -501,7 +501,17 @@ GCodeResult EndstopsManager::HandleM574(GCodeBuffer& gb, const StringRef& reply,
 
 		DeleteObject(axisEndstops[lastAxisSeen]);		// this clears the pointer before it deletes the endstop, which the CAN receive task relies on
 		SwitchEndstop * const sw = new SwitchEndstop(lastAxisSeen, lastPosSeen);
-		const GCodeResult rslt = sw->Configure(gb, reply);
+		GCodeResult rslt;
+		try
+		{
+			rslt = sw->Configure(gb, reply);
+		}
+		catch (const GCodeException&)
+		{
+			delete sw;
+			throw;
+		}
+
 		if (Succeeded(rslt))
 		{
 			axisEndstops[lastAxisSeen] = sw;
@@ -811,7 +821,17 @@ GCodeResult EndstopsManager::HandleM558(GCodeBuffer& gb, const StringRef &reply)
 			break;
 		}
 
-		const GCodeResult rslt = newProbe->Configure(gb, reply, seen);
+		GCodeResult rslt;
+		try
+		{
+			rslt = newProbe->Configure(gb, reply, seen);
+		}
+		catch (const GCodeException&)
+		{
+			delete newProbe;
+			throw;
+		}
+
 		if (Succeeded(rslt))
 		{
 			zProbes[probeNumber] = newProbe;
