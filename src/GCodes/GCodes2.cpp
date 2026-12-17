@@ -991,16 +991,10 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 					{
 						uint32_t eDrive[MaxExtruders];
 						size_t eCount = numExtruders;
-						gb.GetUnsignedArray(eDrive, eCount, false);
+						gb.GetLimitedUnsignedArray(extrudeLetter, eDrive, eCount, numExtruders, false);
 						for (size_t i = 0; i < eCount; i++)
 						{
 							seen = true;
-							if (eDrive[i] >= numExtruders)
-							{
-								reply.printf("Invalid extruder number specified: %" PRIu32, eDrive[i]);
-								result = GCodeResult::error;
-								break;
-							}
 							if (code == 17)
 							{
 								move.EnableDrivers(ExtruderToLogicalDrive(eDrive[i]), true);

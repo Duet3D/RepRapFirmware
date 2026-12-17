@@ -649,17 +649,9 @@ GCodeResult EndstopsManager::ProgramZProbe(GCodeBuffer& gb, const StringRef& rep
 	{
 		uint32_t zProbeProgram[MaxZProbeProgramBytes];
 		size_t len = MaxZProbeProgramBytes;
-		gb.GetUnsignedArray(zProbeProgram, len, false);
+		gb.GetLimitedUnsignedArray('S', zProbeProgram, len, 256, false);
 		if (len != 0)
 		{
-			for (size_t i = 0; i < len; ++i)
-			{
-				if (zProbeProgram[i] > 255)
-				{
-					reply.copy("Out of range value in program bytes");
-					return GCodeResult::error;
-				}
-			}
 			return zProbe->SendProgram(zProbeProgram, len, reply);
 		}
 	}

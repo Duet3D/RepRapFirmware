@@ -450,6 +450,34 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 	const bool seenS = gb.Seen('S');
 	const bool newAxesAreNistRotational = seenS && gb.GetLimitedUIValue('S', 2) == 1;
 	Move& move = reprap.GetMove();
+
+	// Remote drivers on boards that have not reported yet are accepted
+	const auto reportIfMissing = [&reply](DriverId driver) noexcept -> bool
+	{
+#if SUPPORT_CAN_EXPANSION
+		if (driver.IsRemote())
+		{
+			const ExpansionBoardData * const data = reprap.GetExpansion().GetBoardDetails(driver.boardAddress);
+			if (data == nullptr || driver.localDriver < data->numDrivers)
+			{
+				return false;
+			}
+		}
+		else
+#endif
+		if (driver.localDriver < NumDirectDrivers)
+		{
+			return false;
+		}
+
+#if SUPPORT_CAN_EXPANSION
+		reply.lcatf("Driver %u.%u does not exist", driver.boardAddress, driver.localDriver);
+#else
+		reply.lcatf("Driver %u does not exist", driver.localDriver);
+#endif
+		return true;
+	};
+
 	char c;
 	while ((c = *lettersToTry) != 0)
 	{
@@ -464,31 +492,8 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 			// Check the driver array for out-of-range drives
 			for (size_t i = 0; i < numValues; )
 			{
-				const DriverId driver = drivers[i];
-				bool deleteItem = false;
-#if SUPPORT_CAN_EXPANSION
-				if (driver.IsRemote())
+				if (reportIfMissing(drivers[i]))
 				{
-					const ExpansionBoardData * const data = reprap.GetExpansion().GetBoardDetails(driver.boardAddress);
-					if (data != nullptr && driver.localDriver >= data->numDrivers)
-					{
-						deleteItem = true;
-					}
-				}
-				else
-#endif
-				if (driver.localDriver >= NumDirectDrivers)
-				{
-					deleteItem = true;
-				}
-
-				if (deleteItem)
-				{
-#if SUPPORT_CAN_EXPANSION
-					reply.lcatf("Driver %u.%u does not exist", driver.boardAddress, driver.localDriver);
-#else
-					reply.lcatf("Driver %u does not exist", driver.localDriver);
-#endif
 					rslt = GCodeResult::error;
 					--numValues;
 					for (size_t j = i; j < numValues; ++j)
@@ -555,28 +560,44 @@ GCodeResult GCodes::DoDriveMapping(GCodeBuffer& gb, const StringRef& reply) THRO
 	if (gb.Seen(extrudeLetter))
 	{
 		seenExtrude = true;
-		size_t numValues = MaxExtruders;
+		size_t numValues = min<size_t>(MaxExtruders, MaxAxesPlusExtruders - numTotalAxes);		// extruders take the logical drives from the top down
 		DriverId drivers[MaxExtruders];
 		gb.GetDriverIdArray(drivers, numValues);
-		numExtruders = numValues;
-		for (size_t i = 0; i < numValues; ++i)
+		bool allDriversExist = true;
+		for (size_t i = 0; i < numValues; i++)
 		{
-#if SUPPORT_CAN_EXPANSION || SUPPORT_PHASE_STEPPING
-			const size_t drive = ExtruderToLogicalDrive(i);
-			if (move.GetStepMode(drive) == StepMode::phase)
+			if (reportIfMissing(drivers[i]))
 			{
-				// Revert to step/dir while the old driver is still mapped, else the new driver gets the reset and the old one stays in phase stepping
-				(void)move.SetStepMode(drive, StepMode::stepDir, reply);
+				allDriversExist = false;
 			}
-#endif
-			move.SetExtruderDriver(i, drivers[i]);
-#if SUPPORT_CAN_EXPANSION
-			axesToUpdate.SetBit(drive);
-#endif
 		}
-		if (FilamentMonitor::CheckDriveAssignments(reply) && rslt == GCodeResult::ok)
+
+		if (!allDriversExist)
 		{
-			rslt = GCodeResult::warning;
+			rslt = GCodeResult::error;
+		}
+		else
+		{
+			numExtruders = numValues;
+			for (size_t i = 0; i < numValues; i++)
+			{
+#if SUPPORT_CAN_EXPANSION || SUPPORT_PHASE_STEPPING
+				const size_t drive = ExtruderToLogicalDrive(i);
+				if (move.GetStepMode(drive) == StepMode::phase)
+				{
+					// Revert to step/dir while the old driver is still mapped, else the new driver gets the reset and the old one stays in phase stepping
+					(void)move.SetStepMode(drive, StepMode::stepDir, reply);
+				}
+#endif
+				move.SetExtruderDriver(i, drivers[i]);
+#if SUPPORT_CAN_EXPANSION
+				axesToUpdate.SetBit(drive);
+#endif
+			}
+			if (FilamentMonitor::CheckDriveAssignments(reply) && rslt == GCodeResult::ok)
+			{
+				rslt = GCodeResult::warning;
+			}
 		}
 	}
 
@@ -774,18 +795,10 @@ GCodeResult GCodes::UpdateFirmware(GCodeBuffer& gb, const StringRef &reply) THRO
 		{
 			uint32_t modulesToUpdate[5];
 			size_t numUpdateModules = ARRAY_SIZE(modulesToUpdate);
-			gb.GetUnsignedArray(modulesToUpdate, numUpdateModules, false);
-			for (size_t i = 0; i < numUpdateModules; ++i)
+			gb.GetLimitedUnsignedArray('S', modulesToUpdate, numUpdateModules, FirmwareUpdater::NumUpdateModules, false);
+			for (size_t i = 0; i < numUpdateModules; i++)
 			{
-				const unsigned int t = modulesToUpdate[i];
-				if (t >= (unsigned int)FirmwareUpdater::NumUpdateModules)
-				{
-					reply.printf("Invalid module number '%u'", t);
-					firmwareUpdateModuleMap.Clear();
-					return GCodeResult::error;
-					break;
-				}
-				firmwareUpdateModuleMap.SetBit(t);
+				firmwareUpdateModuleMap.SetBit(modulesToUpdate[i]);
 			}
 		}
 		else
@@ -946,15 +959,10 @@ GCodeResult GCodes::ConfigureStepMode(GCodeBuffer& gb, const StringRef& reply) T
 			{
 				uint32_t eVals[MaxExtruders];
 				size_t eCount = numExtruders;
-				gb.GetUnsignedArray(eVals, eCount, true);
+				gb.GetLimitedUnsignedArray(extrudeLetter, eVals, eCount, (uint32_t)StepMode::unknown, true);
 
 				for (size_t e = 0; e < eCount; e++)
 				{
-					if (eVals[e] >= (uint32_t)StepMode::unknown)
-					{
-						reply.printf("Unknown mode %lu", eVals[e]);
-						return GCodeResult::error;
-					}
 					const bool ret = move.SetStepMode(ExtruderToLogicalDrive(e), (StepMode)eVals[e], reply);
 					if (!ret)
 					{
@@ -972,15 +980,10 @@ GCodeResult GCodes::ConfigureStepMode(GCodeBuffer& gb, const StringRef& reply) T
 			{
 				float eVals[MaxExtruders];
 				size_t eCount = numExtruders;
-				gb.GetFloatArray(eVals, eCount, true);
+				gb.GetLimitedFloatArray(extrudeLetter, eVals, eCount, 0.0, FLT_MAX, true);
 
 				for (size_t e = 0; e < eCount; e++)
 				{
-					if (eVals[e] >= FLT_MAX || eVals[e] < 0)
-					{
-						reply.printf("Invalid K%c %f", commandFraction == kvSubCommand ? 'v' : 'a', (double)eVals[e]);
-						return GCodeResult::error;
-					}
 					const GCodeResult rslt = move.ConfigurePhaseStepping(ExtruderToLogicalDrive(e), eVals[e], commandFraction == kvSubCommand ? PhaseStepConfig::kv : PhaseStepConfig::ka, reply);
 					if (rslt != GCodeResult::ok)
 					{

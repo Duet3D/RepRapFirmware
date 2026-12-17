@@ -265,12 +265,7 @@ GCodeResult Move::ConfigurePressureAdvance(GCodeBuffer& gb, const StringRef& rep
 	{
 		PressureAdvanceParameters params;
 		size_t n = 2;
-		gb.GetFloatArray(params.k, n, false);						// we would call GetNonNegativeFloatArray here if it existed
-		if (params.k[0] < 0.0 || (n == 2 && params.k[1] < 0.0))
-		{
-			reply.copy("pressure advance values must be non-negative");
-			return GCodeResult::error;
-		}
+		gb.GetLimitedFloatArray('S', params.k, n, 0.0, FLT_MAX, false);
 
 		if (n > 1)
 		{
@@ -298,16 +293,10 @@ GCodeResult Move::ConfigurePressureAdvance(GCodeBuffer& gb, const StringRef& rep
 		{
 			uint32_t eDrive[MaxExtruders];
 			size_t eCount = MaxExtruders;
-			gb.GetUnsignedArray(eDrive, eCount, false);
+			gb.GetLimitedUnsignedArray('D', eDrive, eCount, reprap.GetGCodes().GetNumExtruders(), false);
 			for (size_t i = 0; i < eCount; i++)
 			{
 				const uint32_t extruder = eDrive[i];
-				if (extruder >= reprap.GetGCodes().GetNumExtruders())
-				{
-					reply.printf("Invalid extruder number '%" PRIu32 "'", extruder);
-					rslt = GCodeResult::error;
-					break;
-				}
 				GetExtruderShaperForExtruder(extruder).SetParameters(params);
 #if SUPPORT_CAN_EXPANSION
 				const DriverId did = GetExtruderDriver(extruder);
@@ -1173,7 +1162,10 @@ GCodeResult Move::ConfigureLocalDriverBasicParameters(GCodeBuffer& gb, const Str
 			reply.copy("bad timing parameter");
 			return GCodeResult::error;
 		}
-		SetDriverStepTiming(drive, timings);
+		if (SetDriverStepTiming(drive, timings, reply) != GCodeResult::ok)
+		{
+			return GCodeResult::error;
+		}
 	}
 
 #if HAS_SMART_DRIVERS
@@ -1804,7 +1796,10 @@ GCodeResult Move::EutProcessM569(const CanMessageGeneric& msg, const StringRef& 
 			reply.copy("bad timing parameter, expected 1 or 4 values");
 			return GCodeResult::error;
 		}
-		SetDriverStepTiming(drive, timings);
+		if (SetDriverStepTiming(drive, timings, reply) != GCodeResult::ok)
+		{
+			return GCodeResult::error;
+		}
 	}
 
 #if HAS_SMART_DRIVERS

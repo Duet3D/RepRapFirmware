@@ -1586,6 +1586,10 @@ void ExpressionParser::ConvertToDriverId(ExpressionValue& val, bool evaluate) co
 		break;
 
 	case TypeCode::Int32:
+		if (val.iVal < 0 || val.iVal > std::numeric_limits<uint8_t>::max())
+		{
+			ThrowParseException("invalid driver ID");
+		}
 #if SUPPORT_CAN_EXPANSION
 		val.SetDriverId(DriverId(0, val.uVal));
 #else
@@ -1598,7 +1602,7 @@ void ExpressionParser::ConvertToDriverId(ExpressionValue& val, bool evaluate) co
 			const float f10val = 10.0 * val.fVal;
 			const int32_t ival = lrintf(f10val);
 #if SUPPORT_CAN_EXPANSION
-			if (ival >= 0 && fabsf(f10val - (float)ival) <= 0.002)
+			if (ival >= 0 && ival / 10 <= (int32_t)CanId::MaxCanAddress && fabsf(f10val - (float)ival) <= 0.002)
 			{
 				val.SetDriverId(DriverId(ival/10, ival % 10));
 			}

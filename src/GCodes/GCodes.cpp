@@ -4338,7 +4338,7 @@ GCodeResult GCodes::SetOrReportOffsets(GCodeBuffer &gb, const StringRef& reply, 
 
 	// Deal with setting temperatures
 	bool settingTemps = false;
-	size_t hCount = tool->HeaterCount();
+	const size_t hCount = tool->HeaterCount();
 	if (hCount > 0)
 	{
 		if (gb.Seen('R'))
@@ -4347,8 +4347,9 @@ GCodeResult GCodes::SetOrReportOffsets(GCodeBuffer &gb, const StringRef& reply, 
 			if (!IsSimulating())
 			{
 				float standby[MaxHeaters];
-				gb.GetFloatArray(standby, hCount, true);
-				for (size_t h = 0; h < hCount; ++h)
+				size_t numStandby = hCount;
+				gb.GetFloatArray(standby, numStandby, true);
+				for (size_t h = 0; h < numStandby; h++)
 				{
 					tool->SetToolHeaterStandbyTemperature(h, standby[h]);
 				}
@@ -4360,8 +4361,9 @@ GCodeResult GCodes::SetOrReportOffsets(GCodeBuffer &gb, const StringRef& reply, 
 			if (!IsSimulating())
 			{
 				float activeTemps[MaxHeaters];
-				gb.GetFloatArray(activeTemps, hCount, true);
-				for (size_t h = 0; h < hCount; ++h)
+				size_t numActive = hCount;
+				gb.GetFloatArray(activeTemps, numActive, true);
+				for (size_t h = 0; h < numActive; h++)
 				{
 					tool->SetToolHeaterActiveTemperature(h, activeTemps[h]);		// may throw
 				}
@@ -4591,7 +4593,18 @@ GCodeResult GCodes::ManageTool(GCodeBuffer& gb, const StringRef& reply) THROWS(G
 									: ((dCount == 1) ? drives[0]
 										: -1);
 
-		// Add or delete tool, so start by deleting the old one with this number, if any
+		// M563 P# D-1 H-1 [R-1] removes an existing tool, anything else replaces it once the new one is valid
+		const bool removeOnly = dCount == 1 && hCount == 1 && drives[0] == -1 && heaters[0] == -1 && (sCount == 0 || (sCount == 1 && spindleNumber == -1));
+		Tool *_ecv_null newTool = nullptr;
+		if (!removeOnly)
+		{
+			newTool = Tool::Create(toolNumber, name.c_str(), drives, dCount, heaters, hCount, xMap, yMap, zMap, fanMap, filamentDrive, sCount, spindleNumber, reply);
+			if (newTool == nullptr)
+			{
+				return GCodeResult::error;
+			}
+		}
+
 		for (MovementState& ms : moveStates)
 		{
 			if (ms.GetCurrentToolNumber() == (int)toolNumber)
@@ -4600,20 +4613,9 @@ GCodeResult GCodes::ManageTool(GCodeBuffer& gb, const StringRef& reply) THROWS(G
 			}
 		}
 		Tool::DeleteTool(toolNumber);
-
-		// M563 P# D-1 H-1 [R-1] removes an existing tool
-		if (dCount == 1 && hCount == 1 && drives[0] == -1 && heaters[0] == -1 && (sCount == 0 || (sCount == 1 && spindleNumber == -1)))
+		if (newTool != nullptr)
 		{
-			// nothing more to do
-		}
-		else
-		{
-			Tool *_ecv_null const tool = Tool::Create(toolNumber, name.c_str(), drives, dCount, heaters, hCount, xMap, yMap, zMap, fanMap, filamentDrive, sCount, spindleNumber, reply);
-			if (tool == nullptr)
-			{
-				return GCodeResult::error;
-			}
-			Tool::AddTool(tool);
+			Tool::AddTool(newTool);
 		}
 	}
 	else

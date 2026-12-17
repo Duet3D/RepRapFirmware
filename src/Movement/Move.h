@@ -140,7 +140,7 @@ public:
 	uint32_t GetIdleTimeout() const noexcept { return idleTimeout; }
 	bool SetDriverMicrostepping(size_t driver, unsigned int microsteps, bool interpolate) noexcept;
 	bool SetDriversMicrostepping(size_t axisOrExtruder, unsigned int microsteps, bool interpolate, const StringRef& reply) noexcept;
-	void SetDriverStepTiming(size_t driver, const float microseconds[4]) noexcept;
+	GCodeResult SetDriverStepTiming(size_t driver, const float microseconds[4], const StringRef& reply) noexcept;
 	bool GetDriverStepTiming(size_t driver, float microseconds[4]) const noexcept;
 
 #if HAS_SMART_DRIVERS

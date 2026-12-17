@@ -2157,36 +2157,37 @@ DriverId StringParser::ReadDriverIdValue() THROWS(GCodeException)
 	}
 	else
 	{
-		const uint32_t v1 = ReadUIValue();
+		uint32_t driverNumber = ReadUIValue();
 #if SUPPORT_CAN_EXPANSION
+		uint32_t boardAddress = CanInterface::GetCanAddress();
 		if (gb.buffer[readPointer] == '.')
 		{
 			++readPointer;
-			const uint32_t v2 = ReadUIValue();
-			result.localDriver = v2;
-			result.boardAddress = v1;
+			boardAddress = driverNumber;
+			driverNumber = ReadUIValue();
+			if (boardAddress > CanId::MaxCanAddress)
+			{
+				throw ConstructParseException("board address of driver out of range");
+			}
 		}
-		else
-		{
-			result.localDriver = v1;
-			result.boardAddress = CanInterface::GetCanAddress();
-		}
+		result.boardAddress = boardAddress;
 #else
 		// We now allow driver names of the form "0.x" on boards without CAN expansion
 		if (gb.buffer[readPointer] == '.')
 		{
-			if (v1 != 0)
+			if (driverNumber != 0)
 			{
 				throw ConstructParseException("Board address of driver must be 0");
 			}
 			++readPointer;
-			result.localDriver = ReadUIValue();
-		}
-		else
-		{
-			result.localDriver = v1;
+			driverNumber = ReadUIValue();
 		}
 #endif
+		if (driverNumber > std::numeric_limits<uint8_t>::max())
+		{
+			throw ConstructParseException("driver number out of range");
+		}
+		result.localDriver = driverNumber;
 	}
 	return result;
 }

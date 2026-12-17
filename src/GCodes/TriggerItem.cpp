@@ -207,7 +207,7 @@ GCodeResult TriggerItem::Configure(unsigned int number, GCodeBuffer &gb, const S
 				uint32_t inputNumbers[MaxGpInPorts];
 				size_t numValues = MaxGpInPorts;
 				gb.GetUnsignedArray(inputNumbers, numValues, false);
-				const InputPortsBitmap portsToWaitFor = InputPortsBitmap::MakeFromArray(inputNumbers, numValues);
+				const InputPortsBitmap portsToWaitFor = InputPortsBitmap::MakeFromArray(inputNumbers, numValues) & InputPortsBitmap::MakeLowestNBits(MaxGpInPorts);
 				if (sParam < 0)
 				{
 					highLevelInputs &= ~portsToWaitFor;

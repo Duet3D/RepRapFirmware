@@ -163,13 +163,11 @@ void HangprinterKinematics::Recalc() noexcept
 	Move& move = reprap.GetMove();								 // No const because we want to set drive steps per unit
 	for (size_t i = 0; i < numAnchors; ++i)
 	{
-		const uint8_t driver = move.GetAxisDriversConfig(i).driverNumbers[0].localDriver; // Only supports single driver
-		bool dummy;
 		stepsPerUnitTimesRTmp[i] =
 			(
 				(float)(mechanicalAdvantage[i])
 				* fullStepsPerMotorRev[i]
-				* move.GetMicrostepping(driver, dummy)
+				* move.GetMicrostepping(i)
 				* spoolGearTeeth[i]
 			)
 			/ (2.0 * Pi * motorGearTeeth[i]);
@@ -257,12 +255,41 @@ bool HangprinterKinematics::Configure(unsigned int mCode, GCodeBuffer& gb, const
 			}
 		}
 		gb.TryGetFValue('Q', spoolBuildupFactor, geometryParamSeen);
-		gb.TryGetFloatArray('R', numAnchors, spoolRadii, geometryParamSeen);
-		gb.TryGetUIArray('U', numAnchors, mechanicalAdvantage, geometryParamSeen);
+		float newSpoolRadii[HANGPRINTER_MAX_ANCHORS];
+		if (gb.TryGetFloatArray('R', numAnchors, newSpoolRadii, geometryParamSeen))
+		{
+			for (size_t i = 0; i < numAnchors; i++)
+			{
+				if (newSpoolRadii[i] <= 0.0)
+				{
+					gb.ThrowGCodeException("spool radii must be positive");
+				}
+			}
+			memcpyf(spoolRadii, newSpoolRadii, numAnchors);
+		}
+
+		// Recalc divides by these or makes the steps/mm zero
+		const auto tryGetNonZeroUIArray = [&gb, &geometryParamSeen, this](char c, uint32_t values[]) THROWS(GCodeException) -> void
+		{
+			uint32_t newValues[HANGPRINTER_MAX_ANCHORS];
+			if (gb.TryGetUIArray(c, numAnchors, newValues, geometryParamSeen))
+			{
+				for (size_t i = 0; i < numAnchors; i++)
+				{
+					if (newValues[i] == 0)
+					{
+						gb.ThrowGCodeException("%c values must not be zero", (uint32_t)c);
+					}
+				}
+				memcpy(values, newValues, numAnchors * sizeof(uint32_t));
+			}
+		};
+
+		tryGetNonZeroUIArray('U', mechanicalAdvantage);
 		gb.TryGetUIArray('O', numAnchors, linesPerSpool, geometryParamSeen);
-		gb.TryGetUIArray('L', numAnchors, motorGearTeeth, geometryParamSeen);
-		gb.TryGetUIArray('H', numAnchors, spoolGearTeeth, geometryParamSeen);
-		gb.TryGetUIArray('J', numAnchors, fullStepsPerMotorRev, geometryParamSeen);
+		tryGetNonZeroUIArray('L', motorGearTeeth);
+		tryGetNonZeroUIArray('H', spoolGearTeeth);
+		tryGetNonZeroUIArray('J', fullStepsPerMotorRev);
 		gb.TryGetFValue('W', moverWeight_kg, geometryParamSeen);
 		gb.TryGetFValue('S', springKPerUnitLength, geometryParamSeen);
 		gb.TryGetFloatArray('I', numAnchors, minForce_Newton, geometryParamSeen);

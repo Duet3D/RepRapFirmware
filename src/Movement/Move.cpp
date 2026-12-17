@@ -64,6 +64,7 @@
 #define AVOID_SHORT_SEGMENTS	(0)
 
 constexpr float MinStepPulseTiming = 0.2;												// we assume that we always generate step high and low times at least this wide without special action
+constexpr float MaxStepPulseTiming = 100.0;												// the step ISR busy-waits this long per step edge
 
 Task<Move::MoveTaskStackWords> Move::moveTask;
 
@@ -3536,8 +3537,17 @@ void Move::SetExtruderDriver(size_t extruder, DriverId driver) noexcept
 	dms[logicalDriveNumber].isExtruder = true;
 }
 
-void Move::SetDriverStepTiming(size_t driver, const float microseconds[4]) noexcept
+GCodeResult Move::SetDriverStepTiming(size_t driver, const float microseconds[4], const StringRef& reply) noexcept
 {
+	for (size_t i = 0; i < 4; i++)
+	{
+		if (microseconds[i] > MaxStepPulseTiming)
+		{
+			reply.printf("step timing values must not exceed %.0fus", (double)MaxStepPulseTiming);
+			return GCodeResult::error;
+		}
+	}
+
 #ifdef DUET3_MB6XD
 	memcpyf(driverTimingMicroseconds[driver], microseconds, 4);
 	UpdateDriverTimings();
@@ -3565,6 +3575,7 @@ void Move::SetDriverStepTiming(size_t driver, const float microseconds[4]) noexc
 		}
 	}
 #endif
+	return GCodeResult::ok;
 }
 
 // Get the driver step timing, returning true if we are using slower timing than standard
@@ -3645,7 +3656,7 @@ GCodeResult Move::ConfigureStallDetection(GCodeBuffer& gb, const StringRef& repl
 		gb.GetUnsignedArray(extruderNumbers, numSeen, false);
 		for (size_t i = 0; i < numSeen; ++i)
 		{
-			if (extruderNumbers[i] < MaxExtruders)
+			if (extruderNumbers[i] < reprap.GetGCodes().GetNumExtruders())
 			{
 				const DriverId driver = GetExtruderDriver(extruderNumbers[i]);
 				if (driver.IsLocal())

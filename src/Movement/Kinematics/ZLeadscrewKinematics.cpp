@@ -87,14 +87,15 @@ bool ZLeadscrewKinematics::Configure(unsigned int mCode, GCodeBuffer& gb, const 
 		// We now allow just 1 pair of coordinates to be specified, which in effect clears the M671 settings.
 		bool seenX = false, seenY = false;
 		size_t xSize = MaxLeadscrews, ySize = MaxLeadscrews;
+		float newLeadscrewX[MaxLeadscrews], newLeadscrewY[MaxLeadscrews];
 		if (gb.Seen('X'))
 		{
-			gb.GetFloatArray(leadscrewX, xSize, false);
+			gb.GetFloatArray(newLeadscrewX, xSize, false);
 			seenX = true;
 		}
 		if (gb.Seen('Y'))
 		{
-			gb.GetFloatArray(leadscrewY, ySize, false);
+			gb.GetFloatArray(newLeadscrewY, ySize, false);
 			seenY = true;
 		}
 
@@ -105,6 +106,8 @@ bool ZLeadscrewKinematics::Configure(unsigned int mCode, GCodeBuffer& gb, const 
 
 		if (seenX && seenY && xSize == ySize)
 		{
+			memcpyf(leadscrewX, newLeadscrewX, xSize);
+			memcpyf(leadscrewY, newLeadscrewY, ySize);
 			for (float& v : lastCorrections)
 			{
 				v = 0.0;

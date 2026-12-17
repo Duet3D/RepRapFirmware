@@ -61,15 +61,23 @@ GCodeResult KeepoutZone::Configure(GCodeBuffer &gb, const StringRef &reply) THRO
 	{
 		if (gb.Seen(*p))
 		{
+			float newCoords[2];
+			size_t numCoords = 2;
+			gb.GetFloatArray(newCoords, numCoords, false);
+			if (numCoords != 2)
+			{
+				reply.printf("expected min and max coordinates after '%c'", *p);
+				return GCodeResult::error;
+			}
 			if (!seenAxis)
 			{
 				axesChecked.Clear();
 				seenAxis = true;
 			}
-			size_t numCoords = 2;
 			const size_t axisNumber = p - axisNames;
-			gb.GetFloatArray(coords[axisNumber], numCoords, false);
-			axesChecked.SetOrClearBit(axisNumber, coords[axisNumber][1] > coords[axisNumber][0]);
+			coords[axisNumber][0] = newCoords[0];
+			coords[axisNumber][1] = newCoords[1];
+			axesChecked.SetOrClearBit(axisNumber, newCoords[1] > newCoords[0]);
 		}
 		++p;
 	}

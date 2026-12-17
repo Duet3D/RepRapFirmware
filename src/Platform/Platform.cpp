@@ -1499,7 +1499,12 @@ GCodeResult Platform::PrintTestReport(GCodeBuffer& gb, const StringRef& reply, O
 		size_t numTemps = 2;
 		gb.GetFloatArray(tempMinMax, numTemps, false);
 		const float currentMcuTemperature = GetCpuTemperature();
-		if (currentMcuTemperature < tempMinMax[0])
+		if (numTemps != 2)
+		{
+			buf->lcat("T parameter needs min and max MCU temperature");
+			testFailed = true;
+		}
+		else if (currentMcuTemperature < tempMinMax[0])
 		{
 			buf->lcatf("MCU temperature %.1f is lower than expected", (double)currentMcuTemperature);
 			testFailed = true;
@@ -1524,7 +1529,12 @@ GCodeResult Platform::PrintTestReport(GCodeBuffer& gb, const StringRef& reply, O
 		size_t numVoltages = 2;
 		gb.GetFloatArray(voltageMinMax, numVoltages, false);
 		const float voltage = AdcReadingToPowerVoltage(currentVin);
-		if (voltage < voltageMinMax[0])
+		if (numVoltages != 2)
+		{
+			buf->lcat("V parameter needs min and max VIN voltage");
+			testFailed = true;
+		}
+		else if (voltage < voltageMinMax[0])
 		{
 			buf->lcatf("VIN voltage reading %.1f is lower than expected", (double)voltage);
 			testFailed = true;
@@ -1550,7 +1560,12 @@ GCodeResult Platform::PrintTestReport(GCodeBuffer& gb, const StringRef& reply, O
 		gb.GetFloatArray(voltageMinMax, numVoltages, false);
 
 		const float voltage = AdcReadingToV12Voltage(currentV12);
-		if (voltage < voltageMinMax[0])
+		if (numVoltages != 2)
+		{
+			buf->lcat("W parameter needs min and max 12V voltage");
+			testFailed = true;
+		}
+		else if (voltage < voltageMinMax[0])
 		{
 			buf->lcatf("12V voltage reading %.1f is lower than expected", (double)voltage);
 			testFailed = true;

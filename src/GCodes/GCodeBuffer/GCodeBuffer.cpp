@@ -751,6 +751,38 @@ void GCodeBuffer::GetUnsignedArray(uint32_t arr[], size_t& length, bool doPad) T
 	}
 }
 
+// Get a :-separated list of unsigned ints after a key letter, throw if any is outside limits
+void GCodeBuffer::GetLimitedUnsignedArray(char c, uint32_t arr[], size_t& length, uint32_t maxValuePlusOne, bool doPad) THROWS(GCodeException)
+{
+	MustSee(c);
+	GetUnsignedArray(arr, length, doPad);
+	for (size_t i = 0; i < length; i++)
+	{
+		if (arr[i] >= maxValuePlusOne)
+		{
+			throw GCodeException(this, -1, "parameter '%c' too high", (uint32_t)c);
+		}
+	}
+}
+
+// Get a :-separated list of floats after a key letter, throw if any is outside limits
+void GCodeBuffer::GetLimitedFloatArray(char c, float arr[], size_t& length, float minValue, float maxValue, bool doPad) THROWS(GCodeException)
+{
+	MustSee(c);
+	GetFloatArray(arr, length, doPad);
+	for (size_t i = 0; i < length; i++)
+	{
+		if (arr[i] < minValue)
+		{
+			throw GCodeException(this, -1, "parameter '%c' too low", (uint32_t)c);
+		}
+		if (arr[i] > maxValue)
+		{
+			throw GCodeException(this, -1, "parameter '%c' too high", (uint32_t)c);
+		}
+	}
+}
+
 // Get a string array after a key letter
 ExpressionValue GCodeBuffer::GetExpression() THROWS(GCodeException)
 {
