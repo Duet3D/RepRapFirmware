@@ -549,8 +549,14 @@ GCodeResult Heat::ConfigureHeater(GCodeBuffer& gb, const StringRef& reply) THROW
 #if SUPPORT_CAN_EXPANSION
 		const CanAddress board = IoPort::RemoveBoardAddress(pinName.GetRef());
 #endif
-		if (StringEqualsIgnoreCase(pinName.c_str(), NoPinName))
+		if (IoPort::IsNoPinName(pinName.c_str()))
 		{
+			if (strchr(pinName.c_str(), '+') != nullptr)
+			{
+				reply.copy("First pin name must not be nil");
+				return GCodeResult::error;
+			}
+
 			// Setting the pin name to "nil" deletes the heater
 			WriteLocker lock(heatersLock);
 			DeleteObject(heaters[heater]);
@@ -1094,7 +1100,7 @@ GCodeResult Heat::ConfigureSensor(GCodeBuffer& gb, const StringRef& reply) THROW
 			return GCodeResult::error;
 		}
 #endif
-		if (portName.EqualsIgnoreCase(NoPinName))					// if deleting this sensor
+		if (IoPort::IsNoPinName(portName.c_str()))					// if deleting this sensor
 		{
 			WriteLocker lock(sensorsLock);
 			DeleteSensor(sensorNum);

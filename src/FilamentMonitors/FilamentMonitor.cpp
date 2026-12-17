@@ -215,6 +215,17 @@ bool FilamentMonitor::IsMotionDetected() const noexcept
 	uint32_t newSensorType;
 	gb.TryGetUIValue('P', newSensorType, seen);
 
+	if (seen && newSensorType != 0 && gb.Seen('C'))
+	{
+		String<StringLength50> pinName;
+		gb.GetReducedString(pinName.GetRef());
+		if (IoPort::IsNoPinName(pinName.c_str()))
+		{
+			reply.copy("Filament monitor pin name needed");
+			return GCodeResult::error;
+		}
+	}
+
 	WriteLocker lock(filamentMonitorsLock);
 	FilamentMonitor *_ecv_from _ecv_null sensor = filamentSensors[extruder];
 

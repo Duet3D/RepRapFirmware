@@ -558,6 +558,27 @@ uint16_t IoPort::ReadAnalog() const noexcept
 #endif
 }
 
+/*static*/ bool IoPort::IsNoPinName(const char *_ecv_array portNames) noexcept
+{
+	while (*portNames == '!' || *portNames == '^' || *portNames == '*')
+	{
+		portNames++;
+	}
+
+	const char *_ecv_array p = portNames;
+	while (isDigit(*p))
+	{
+		p++;
+	}
+	if (p != portNames && *p == '.')
+	{
+		portNames = p + 1;
+	}
+
+	const size_t len = strlen(NoPinName);
+	return StringStartsWithIgnoreCase(portNames, NoPinName) && (portNames[len] == 0 || portNames[len] == '+');
+}
+
 // Low level pin access methods
 
 #ifdef DUET_NG

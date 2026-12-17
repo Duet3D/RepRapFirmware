@@ -55,14 +55,6 @@ void SwitchEndstop::ReleasePorts() noexcept
 	}
 }
 
-// Configure this endstop. A call to gb.Seen('P') has returned true before this is called.
-GCodeResult SwitchEndstop::Configure(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
-{
-	String<MaxMultiplePinNamesLength> portNames;
-	gb.GetReducedString(portNames.GetRef());
-	return Configure(portNames.c_str(), reply);
-}
-
 GCodeResult SwitchEndstop::Configure(const char *_ecv_array pinNames, const StringRef& reply) noexcept
 {
 	ReleasePorts();

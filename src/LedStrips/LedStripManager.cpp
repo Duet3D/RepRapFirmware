@@ -67,7 +67,7 @@ GCodeResult LedStripManager::CreateStrip(GCodeBuffer &gb, const StringRef &reply
 	const CanAddress board = IoPort::RemoveBoardAddress(pinName.GetRef());
 #endif
 
-	if (StringEqualsIgnoreCase(pinName.c_str(), NoPinName))
+	if (IoPort::IsNoPinName(pinName.c_str()))
 	{
 		return GCodeResult::ok;							// just deleting an existing strip
 	}
@@ -214,7 +214,13 @@ GCodeResult LedStripManager::HandleM950Led(const CanMessageGeneric &msg, const S
 	LedStripBase*& slot = strips[stripNumber];
 	GCodeResult rslt;
 	WriteLocker lock(ledLock);
-	if (parser.HasParameter('C'))
+	String<StringLength20> pinName;
+	if (parser.GetStringParam('C', pinName.GetRef()) && pinName.EqualsIgnoreCase(NoPinName))
+	{
+		DeleteObject(slot);
+		rslt = GCodeResult::ok;
+	}
+	else if (parser.HasParameter('C'))
 	{
 		// Configuring a new strip
 		DeleteObject(slot);

@@ -117,19 +117,22 @@ GCodeResult FansManager::ConfigureFanPort(GCodeBuffer& gb, const StringRef& repl
 	{
 		String<StringLength50> pinName;
 		gb.GetReducedString(pinName.GetRef());
+		const bool isNil = IoPort::IsNoPinName(pinName.c_str());
+		if (isNil && strchr(pinName.c_str(), '+') != nullptr)
+		{
+			reply.copy("First pin name must not be nil");
+			return GCodeResult::error;
+		}
 
 		WriteLocker lock(fansLock);
 		DeleteObject(fans[fanNum]);
-
-#if SUPPORT_CAN_EXPANSION
-		const CanAddress board = IoPort::RemoveBoardAddress(pinName.GetRef());
-#endif
-		if (StringEqualsIgnoreCase(pinName.c_str(), NoPinName))
+		if (isNil)
 		{
 			return GCodeResult::ok;				// just deleting an existing fan
 		}
 
 #if SUPPORT_CAN_EXPANSION
+		const CanAddress board = IoPort::RemoveBoardAddress(pinName.GetRef());
 		if (board != CanInterface::GetCanAddress())
 		{
 			auto *newFan = new RemoteFan(fanNum, board);
@@ -343,6 +346,10 @@ GCodeResult FansManager::ConfigureFanPort(const CanMessageGeneric& msg, const St
 		Fan *oldFan = nullptr;
 		std::swap(oldFan, fans[fanNum]);
 		delete oldFan;
+		if (pinNames.EqualsIgnoreCase(NoPinName))
+		{
+			return GCodeResult::ok;
+		}
 
 		fans[fanNum] = CreateLocalFan(fanNum, pinNames.c_str(), freq, pulsesPerRev, reply);
 		return (fans[fanNum] == nullptr) ? GCodeResult::error : GCodeResult::ok;

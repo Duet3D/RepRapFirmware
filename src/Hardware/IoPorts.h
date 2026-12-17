@@ -92,6 +92,9 @@ public:
 	static bool RemoveBoardAddress(const StringRef& portName) noexcept;
 #endif
 
+	// Return true if the first name of a '+'-separated list is "nil", ignoring any modifiers and board address
+	static bool IsNoPinName(const char *_ecv_array portNames) noexcept;
+
 	// Low level port access
 	static void SetPinMode(Pin p, PinMode mode, bool debounce = false) noexcept;
 	static bool ReadPin(Pin p) noexcept;

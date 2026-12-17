@@ -31,7 +31,6 @@ public:
 	void HandleRemoteInputChange(CanAddress src, uint8_t handleMinor, uint32_t when, bool state) noexcept override;
 #endif
 
-	GCodeResult Configure(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException);
 	GCodeResult Configure(const char *_ecv_array pinNames, const StringRef& reply) noexcept;
 
 private:
