@@ -516,10 +516,10 @@ private:
 	bool DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print due to a command in the file itself
 	bool DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print returning true if successful, false if we can't yet
 	void CheckForDeferredPause(GCodeBuffer& gb) noexcept;									// Check if a pause is pending, action it if so
+	bool YieldToWaitingPause(GCodeBuffer& gb) noexcept;										// At the end of the job file, let M25 from another channel have the movement locks if it is waiting for them
 	void ProcessEvent(GCodeBuffer& gb) noexcept;											// Start processing a new event
 
 #if HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS
-	bool YieldToWaitingPause(GCodeBuffer& gb) noexcept;										// At the end of the job file, let M25 from another channel have the movement locks if it is waiting for them
 	bool DoEmergencyPause() noexcept;														// Do an emergency pause following loss of power or a motor stall
 #endif
 

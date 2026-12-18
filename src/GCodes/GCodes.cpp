@@ -374,23 +374,6 @@ bool GCodes::DoingFileMacro() const noexcept
 	return false;
 }
 
-// This is called when a job file stream has reached the end of the file and is about to stop the print.
-// If M25 from another channel is waiting for the movement locks, release ours and return true. The job must not complete before that command gets them, else there would be nothing left to pause.
-// We held our lock while the last moves were executed, so the pause could not start before now.
-bool GCodes::YieldToWaitingPause(GCodeBuffer& gb) noexcept
-{
-	if (pauseChannelWaiting != nullptr)
-	{
-		if (pauseChannelWaiting->IsExecuting() && pauseChannelWaiting->GetCommandLetter() == 'M' && pauseChannelWaiting->GetCommandNumber() == 25)
-		{
-			UnlockMovement(gb);
-			return true;
-		}
-		pauseChannelWaiting = nullptr;			// that channel has been aborted or invalidated, so it no longer holds the command
-	}
-	return false;
-}
-
 // Return true if any channel is waiting for a message acknowledgement
 bool GCodes::WaitingForAcknowledgement() const noexcept
 {
@@ -1461,6 +1444,23 @@ void GCodes::CheckForDeferredPause(GCodeBuffer& gb) noexcept
 #endif
 		deferredPauseCommandPending = nullptr;
 	}
+}
+
+// This is called when a job file stream has reached the end of the file and is about to stop the print.
+// If M25 from another channel is waiting for the movement locks, release ours and return true. The job must not complete before that command gets them, else there would be nothing left to pause.
+// We held our lock while the last moves were executed, so the pause could not start before now.
+bool GCodes::YieldToWaitingPause(GCodeBuffer& gb) noexcept
+{
+	if (pauseChannelWaiting != nullptr)
+	{
+		if (pauseChannelWaiting->IsExecuting() && pauseChannelWaiting->GetCommandLetter() == 'M' && pauseChannelWaiting->GetCommandNumber() == 25)
+		{
+			UnlockMovement(gb);
+			return true;
+		}
+		pauseChannelWaiting = nullptr;			// that channel has been aborted or invalidated, so it no longer holds the command
+	}
+	return false;
 }
 
 // Return true if we are printing from SD card and not pausing, paused or resuming
