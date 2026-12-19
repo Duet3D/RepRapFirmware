@@ -1035,4 +1035,21 @@ void GCodes::CheckIfMoreTapsNeeded(GCodeBuffer& gb, const ZProbe& zp) noexcept
 	}
 }
 
+// Set the Z datum after probing and shift the height map to read zero at the probe point.
+// The new Z is set in machine coordinates, because the map shift changes how user coordinates map to machine coordinates.
+// If atTriggerHeight is true the head is where the probe triggered, which is taken to be the trigger height plus the G30 H correction.
+// Otherwise it is at the dive height and g30zHeightError, which includes the H correction, is taken off.
+void GCodes::SetZDatumFromProbe(MovementState& ms, const ZProbe& zp, bool atTriggerHeight) noexcept
+{
+	float machineCoords[MaxAxes];
+	memcpyf(machineCoords, ms.raw.coords, ARRAY_SIZE(machineCoords));
+	reprap.GetMove().AxisAndBedTransform(machineCoords, ms.currentTool, true);
+	reprap.GetMove().SetZeroHeightError(ms.raw.coords, &zp);
+	machineCoords[Z_AXIS] = atTriggerHeight ? zp.GetActiveModeTriggerHeight() + g30HValue : machineCoords[Z_AXIS] - g30zHeightError;
+	reprap.GetMove().InverseAxisAndBedTransform(machineCoords, ms.currentTool);
+	memcpyf(ms.raw.coords, machineCoords, ARRAY_SIZE(machineCoords));
+	ToolOffsetInverseTransform(ms);
+	ms.SetNewPositionOfOwnedAxes();
+}
+
 // End

@@ -784,7 +784,13 @@ void Move::Exit() noexcept
 				{
 					if (nextMove.moveType == 0)
 					{
-						AxisAndBedTransform(nextMove.coords, nextMove.movementTool, true);
+						AxisAndBedTransform(nextMove.coords, nextMove.movementTool,
+#if SUPPORT_SCANNING_PROBES
+												!nextMove.scanningProbeMove
+#else
+												true
+#endif
+												);
 					}
 
 					const MovementError err = (nextMove.isHoldJog != 0)

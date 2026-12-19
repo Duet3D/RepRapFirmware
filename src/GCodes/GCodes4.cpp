@@ -1504,10 +1504,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 				if (tapsDone <= 1)
 				{
 					// Reset the Z axis origin according to the height error so that we can move back up to the dive height
-					ms.raw.coords[Z_AXIS] = zp->GetActiveModeTriggerHeight();
-					ToolOffsetInverseTransform(ms);
-					ms.SetNewPositionOfOwnedAxes();
-					move.SetZeroHeightError(ms.raw.coords, zp.Ptr());
+					SetZDatumFromProbe(ms, *zp, true);
 
 					g30zHeightErrorSum = g30zHeightError = 0.0;					// there is no longer any height error from this probe
 					SetAxisIsHomed(Z_AXIS);										// this is only correct if the Z axis is Cartesian-like, but other architectures must be homed before probing anyway
@@ -1532,6 +1529,10 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			// Move back up to the dive height before we change anything, in particular before we adjust leadscrews
 			SetMoveBufferDefaults(ms);
 			ms.raw.coords[Z_AXIS] = zp->GetStartingHeight(acceptReading, g30zHeightError);
+			if (g30ProbePointIndex < 0)
+			{
+				ms.raw.coords[Z_AXIS] += g30HValue;					// plain G30 set the Z datum to the trigger height plus H, so measure the dive height from there
+			}
 			ms.raw.feedRate = zp->GetTravelSpeed();
 			ms.raw.linearAxesMentioned = true;
 			NewSingleSegmentMoveAvailable(ms);
@@ -1561,9 +1562,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			else
 			{
 				// Setting the Z height with G30
-				ms.raw.coords[Z_AXIS] -= g30zHeightError;
-				ms.SetNewPositionOfOwnedAxes();
-				move.SetZeroHeightError(ms.raw.coords, zp.Ptr());
+				SetZDatumFromProbe(ms, *zp, false);
 			}
 			ToolOffsetInverseTransform(ms);							// the moves to the probe point and back up to the dive height didn't update the user coordinates
 			gb.AdvanceState();
@@ -1582,11 +1581,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			{
 				// G30 with a silly Z value and S=1 is equivalent to G30 with no parameters in that it sets the current Z height
 				// This is useful because it adjusts the XY position to account for the probe offset.
-				ms.raw.coords[Z_AXIS] -= g30zHeightError;
-				ToolOffsetInverseTransform(ms);
-				ms.SetNewPositionOfOwnedAxes();
-				const auto zp = platform.GetZProbeOrDefault(currentZProbeNumber);
-				move.SetZeroHeightError(ms.raw.coords, zp.Ptr());
+				SetZDatumFromProbe(ms, *platform.GetZProbeOrDefault(currentZProbeNumber), false);
 			}
 			else if (g30SValue >= -1)
 			{
