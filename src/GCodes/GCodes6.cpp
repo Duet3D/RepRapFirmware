@@ -78,10 +78,7 @@ GCodeResult GCodes::ExecuteG30(GCodeBuffer& gb, const StringRef& reply) THROWS(G
 			{
 				// Just set the height error to the specified Z coordinate
 				reprap.GetMove().SetZBedProbePoint((size_t)g30ProbePointIndex, z, false, false);
-				if (g30SValue >= -1)
-				{
-					return reprap.GetMove().FinishedBedProbing(ms, g30SValue, reply);
-				}
+				return (g30SValue >= -1) ? reprap.GetMove().FinishedBedProbing(ms, g30SValue, reply) : GCodeResult::ok;
 			}
 			else
 			{
