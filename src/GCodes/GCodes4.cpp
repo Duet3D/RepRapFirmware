@@ -1014,6 +1014,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 						SetMoveBufferDefaults(ms);
 						if (!platform.GetEndstops().EnableZProbe(currentZProbeNumber) || !zp->SetProbing(true))
 						{
+							reprap.GetHeat().SuspendHeaters(false);
+							zp->SetProbing(false);
 							gb.LatestMachineState().SetError("failed to enable probe");
 							gb.SetState(GCodeState::checkError);
 							RetractZProbe(gb);
@@ -1376,7 +1378,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		{
 			// Head has finished moving to the correct XY position and BLTouch has been deployed
 			lastProbedTime = millis();								// start the probe recovery timer
-			if (platform.GetZProbeOrDefault(currentZProbeNumber)->GetTurnHeatersOff())
+			const auto zp = platform.GetZProbeOrDefault(currentZProbeNumber);
+			if (zp->GetProbeType() != ZProbeType::none && zp->GetTurnHeatersOff())
 			{
 				reprap.GetHeat().SuspendHeaters(true);
 			}
@@ -1423,6 +1426,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 						SetMoveBufferDefaults(ms);
 						if (!platform.GetEndstops().EnableZProbe(currentZProbeNumber) || !zp->SetProbing(true))
 						{
+							reprap.GetHeat().SuspendHeaters(false);
+							zp->SetProbing(false);
 							gb.LatestMachineState().SetError("failed to enable probe");
 							gb.SetState(GCodeState::checkError);
 							RetractZProbe(gb);
@@ -1648,7 +1653,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		{
 			const auto zp = platform.GetEndstops().GetZProbe(straightProbeSettings.GetZProbeToUse());
 			lastProbedTime = millis();			// start the probe recovery timer
-			if (zp.IsNotNull() && zp->GetTurnHeatersOff())
+			if (zp.IsNotNull() && zp->GetProbeType() != ZProbeType::none && zp->GetTurnHeatersOff())
 			{
 				reprap.GetHeat().SuspendHeaters(true);
 			}
@@ -1690,6 +1695,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 					SetMoveBufferDefaults(ms);
 					if (!platform.GetEndstops().EnableZProbe(straightProbeSettings.GetZProbeToUse(), probingAway) || !zp->SetProbing(true))
 					{
+						reprap.GetHeat().SuspendHeaters(false);
+						zp->SetProbing(false);
 						gb.LatestMachineState().SetError("failed to enable probe");
 						gb.SetState(GCodeState::checkError);
 						RetractZProbe(gb);
@@ -2005,6 +2012,13 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		gb.SetState(GCodeState::normal);
 		break;
 
+	case GCodeState::probingAborted:
+		if (WaitForEndstopOrProbingMoveToFinish(gb))		// a probing move may still be stopping, and the position must be read back after it
+		{
+			gb.SetState(GCodeState::normal);
+		}
+		break;
+
 	// Here when we need to execute the default action for an event because the macro file was not found, the the default action involves pausing the print.
 	// We have already sent an alert.
 	case GCodeState::processingEvent:
@@ -2069,53 +2083,71 @@ void GCodes::AbortStateMachine(GCodeBuffer& gb) noexcept
 {
 	for (GCodeMachineState *ms = &gb.LatestMachineState(); ms != nullptr; ms = ms->GetPrevious())
 	{
-		const GCodeState state = ms->GetState();
+		AbortMachineState(*ms, gb.GetActiveQueueNumber());
+	}
+}
 
-		switch (state)
+// Clean up the state machine side effects of one stack frame that is being aborted
+void GCodes::AbortMachineState(GCodeMachineState& machineState, MovementSystemNumber msNumber) noexcept
+{
+	const GCodeState state = machineState.GetState();
+	switch (state)
+	{
+	case GCodeState::normal:
+		break;
+
+	case GCodeState::homing1:
+	case GCodeState::homing2:
+		toBeHomed.Clear();
+		break;
+
+	case GCodeState::toolChange0:
+	case GCodeState::toolChange1:
+	case GCodeState::toolChange2:
+	case GCodeState::toolChangeComplete:
+	case GCodeState::m109ToolChange0:
+	case GCodeState::m109ToolChange1:
+	case GCodeState::m109ToolChange2:
+	case GCodeState::m109ToolChangeComplete:
+	case GCodeState::m109WaitForTemperature:
+		doingToolChange = false;
+		machineState.SetState(GCodeState::toolChangeComplete);		// end the tool change instead of running the remaining macros
+		break;
+
+	case GCodeState::flashing1:
+	case GCodeState::flashing2:
+		isFlashing = false;
+		break;
+
+	case GCodeState::processingEvent:
+	case GCodeState::finishedProcessingEvent:
+		Event::FinishedProcessing();
+		break;
+
+	default:
+		if (state >= GCodeState::firstProbingState && state <= GCodeState::lastProbingState)
 		{
-		case GCodeState::normal:
-			break;
+			doingManualBedProbe = false;
+			abortedProbeToDisarm[msNumber] = (int8_t)currentZProbeNumber;	// not all aborts stop the motion, and a probe disarmed during its probing move may let the nozzle run into the bed
+			machineState.SetState(GCodeState::probingAborted);		// the bottom frame survives the abort and would otherwise carry on probing
+		}
+		break;
+	}
+}
 
-		case GCodeState::homing1:
-		case GCodeState::homing2:
-			toBeHomed.Clear();
-			break;
-
-		case GCodeState::toolChange0:
-		case GCodeState::toolChange1:
-		case GCodeState::toolChange2:
-		case GCodeState::toolChangeComplete:
-		case GCodeState::m109ToolChange0:
-		case GCodeState::m109ToolChange1:
-		case GCodeState::m109ToolChange2:
-		case GCodeState::m109ToolChangeComplete:
-		case GCodeState::m109WaitForTemperature:
-			doingToolChange = false;
-			ms->SetState(GCodeState::toolChangeComplete);		// end the tool change instead of running the remaining macros
-			break;
-
-		case GCodeState::flashing1:
-		case GCodeState::flashing2:
-			isFlashing = false;
-			break;
-
-		case GCodeState::processingEvent:
-		case GCodeState::finishedProcessingEvent:
-			Event::FinishedProcessing();
-			break;
-
-		default:
-			if (state >= GCodeState::firstProbingState && state <= GCodeState::lastProbingState)
-			{
-				reprap.GetHeat().SuspendHeaters(false);
-				doingManualBedProbe = false;
-				const auto zp = platform.GetEndstops().GetZProbe(currentZProbeNumber);
-				if (zp.IsNotNull())
-				{
-					zp->SetProbing(false);
-				}
-			}
-			break;
+// Disarm the probe of an aborted probing command on this movement system and resume the heaters it suspended once its probing move has stopped.
+// A new probing command arms the probe only after waiting for standstill, so that wait calls this before it returns.
+// The ring is idle until the Move task has taken a move from the movement state, so segmentsLeft must be zero as well.
+void GCodes::CheckAbortedProbing(MovementSystemNumber msNumber) noexcept
+{
+	int8_t probeNumber = abortedProbeToDisarm[msNumber].load();
+	if (probeNumber >= 0 && moveStates[msNumber].segmentsLeft == 0 && reprap.GetMove().NoLiveMovement(msNumber) && abortedProbeToDisarm[msNumber].compare_exchange_strong(probeNumber, -1))
+	{
+		reprap.GetHeat().SuspendHeaters(false);
+		const auto zp = platform.GetEndstops().GetZProbe((size_t)probeNumber);
+		if (zp.IsNotNull())
+		{
+			zp->SetProbing(false);
 		}
 	}
 }

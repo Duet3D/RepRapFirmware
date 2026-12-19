@@ -131,6 +131,7 @@ enum class GCodeState : uint8_t
 	unloadingFilament,
 
 	checkError,						// go to this state after doing a macro when we need to check for a stored error message
+	probingAborted,					// a probing command was aborted, end it once its moves have stopped
 	processingEvent,
 	finishedProcessingEvent,
 

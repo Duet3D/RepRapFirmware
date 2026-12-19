@@ -300,6 +300,10 @@ void GCodes::Reset() noexcept
 	isFlashingPanelDue = false;
 #endif
 	currentZProbeNumber = 0;
+	for (std::atomic<int8_t>& probe : abortedProbeToDisarm)
+	{
+		probe = -1;
+	}
 
 	buildObjects.Init();
 
@@ -450,6 +454,7 @@ void GCodes::Spin() noexcept
 	for (MovementState& ms : moveStates)
 	{
 		ms.RefreshMachineCoordinates();
+		CheckAbortedProbing(ms.GetNumber());
 	}
 
 	switch (feedHoldRequest.exchange(FeedHoldRequest::none))
@@ -1080,7 +1085,12 @@ void GCodes::EmergencyStop() noexcept
 	{
 		if (gbp != nullptr)
 		{
-			AbortPrint(*gbp);
+			// Heaters and motors are off already and a reset must follow, so a channel that holds on to its lock keeps its state
+			MutexLocker lock(gbp->mutex, AbortLockTimeout);
+			if (lock.IsAcquired())
+			{
+				AbortPrint(*gbp);
+			}
 		}
 	}
 #if SUPPORT_LASER
@@ -1295,6 +1305,12 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 			// because we might try to pause when a waiting move has just been added but before the gcode buffer has been re-initialised ready for the next command
 			ms.GetPauseRestorePoint().filePos = fgb.GetPrintingFilePosition(true);
 			ms.GetPauseRestorePoint().gCommandNumber = ms.raw.gCommandNumber;
+			// Clean up the frames that the loop below pops, which include those under a local push such as a manual probing dialog.
+			// The job file's own frames keep their commands across the pause
+			for (GCodeMachineState *mc = &fgb.LatestMachineState(); mc != nullptr && mc->doingFileMacro; mc = mc->GetPrevious())
+			{
+				AbortMachineState(*mc, fgb.GetActiveQueueNumber());
+			}
 			while (fgb.LatestMachineState().doingFileMacro)													// must call this after GetFilePosition because this changes IsDoingFileMacro
 			{
 				ms.pausedInMacro = true;
@@ -2188,6 +2204,7 @@ bool GCodes::LockMovementSystemAndWaitForStandstill(GCodeBuffer& gb, MovementSys
 	}
 
 	gb.MotionStopped();									// must do this after we have finished waiting, so that we don't stop waiting when executing G4
+	CheckAbortedProbing(msNumber);
 	ms.RefreshMachineCoordinates(true);					// the coordinates reported at standstill must be exact, not up to MachineCoordinateRefreshMillis old
 
 	// Re-read the position from the motors only if the last move could have stopped short of its commanded target
@@ -3817,6 +3834,7 @@ void GCodes::NewMoveAvailable(MovementState& ms) noexcept
 // Cancel any macro or print in progress
 void GCodes::AbortPrint(GCodeBuffer& gb) noexcept
 {
+	MutexLocker lock(gb.mutex, AbortLockTimeout);			// the SBC task pops frames too, but the abort goes ahead without the lock rather than not at all
 	const bool pauseCommitted = PauseSequenceAborted(gb);	// if we are aborting a pause or resume sequence before it committed, settle the state first
 	AbortStateMachine(gb);						// clean up state machine side effects at all stack levels before unwinding
 	(void)gb.AbortFile(true);					// stop executing any files or macros that this GCodeBuffer is running
@@ -3829,10 +3847,13 @@ void GCodes::AbortPrint(GCodeBuffer& gb) noexcept
 	if (gb.IsFileChannel())						// if the current command came from a file being printed
 	{
 #if HAS_SBC_INTERFACE && SUPPORT_ASYNC_MOVES
-		GCodeBuffer* otherGb = (gb.GetChannel() == GCodeChannel::File) ? _ecv_not_null(File2GCode()) : _ecv_not_null(FileGCode());
-		if (otherGb->IsDoingFile() && (!otherGb->IsDoingFileMacro() || otherGb->LatestMachineState().CanRestartMacro()))
 		{
-			(void)otherGb->AbortFile(true);		// stop processing commands from the other file reader too
+			GCodeBuffer* otherGb = (gb.GetChannel() == GCodeChannel::File) ? _ecv_not_null(File2GCode()) : _ecv_not_null(FileGCode());
+			MutexLocker otherLock(otherGb->mutex, AbortLockTimeout);
+			if (otherGb->IsDoingFile() && (!otherGb->IsDoingFileMacro() || otherGb->LatestMachineState().CanRestartMacro()))
+			{
+				(void)otherGb->AbortFile(true);		// stop processing commands from the other file reader too
+			}
 		}
 #endif
 		StopPrint(nullptr, StopPrintReason::abort);

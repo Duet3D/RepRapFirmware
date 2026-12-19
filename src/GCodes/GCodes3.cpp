@@ -1417,6 +1417,7 @@ void GCodes::DiscardJobReadAhead() noexcept
 	{
 		GCodeBuffer& fgb = *GetFileGCode(ms.GetNumber());
 		MutexLocker fileLock(fgb.mutex);			// the SBC task pops this channel's macros too
+		AbortStateMachine(fgb);
 		while (fgb.LatestMachineState().doingFileMacro)
 		{
 			fgb.PopState(false);
@@ -1425,6 +1426,10 @@ void GCodes::DiscardJobReadAhead() noexcept
 		if (reprap.UsingSbcInterface())
 		{
 			fgb.Invalidate();						// the SBC task drops the codes it holds for this channel and clears the flag again
+			if (fgb.LatestMachineState().lastCodeFromSbc && fgb.GetState() != GCodeState::normal)
+			{
+				fgb.SetReplyVoid(true);				// DSF has dropped the job's codes, so a frame that survived must not reply later
+			}
 		}
 #endif
 		fgb.Init();
@@ -1573,6 +1578,7 @@ void GCodes::StopAndAbortMotion(const GCodeBuffer& requester) noexcept
 	{
 		if (gbp != nullptr && gbp != &requester && !gbp->IsFileChannel() && gbp->IsDoingFileMacro())
 		{
+			MutexLocker lock(gbp->mutex, AbortLockTimeout);
 			AbortPrint(*gbp);
 			gbp->Init();							// drop the macro command it was executing, which may be the move we have just discarded
 		}

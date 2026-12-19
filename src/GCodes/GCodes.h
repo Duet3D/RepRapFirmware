@@ -355,6 +355,8 @@ public:
 private:
 	GCodes(const GCodes&) = delete;
 
+	static constexpr uint32_t AbortLockTimeout = 50;			// milliseconds an abort waits for a channel's lock, an emergency stop must never hang on one
+
 	// Resources that can be locked.
 	// To avoid deadlock, if you need multiple resources then you must lock them in increasing numerical order.
 	typedef uint32_t Resource;
@@ -513,6 +515,8 @@ private:
 	void GetHeldUserPosition(const MovementState& ms, float coords[MaxAxes]) const noexcept;	// Where the feed hold stopped this motion system, in user coordinates
 	void SaveHoldRestorePoints() noexcept;													// Once per feed hold, put the held position into the pause restore point unless a pause owns it
 	void DiscardJobReadAhead() noexcept;													// Drop what the job channels have read beyond the moves just discarded, as a pause does
+	void AbortMachineState(GCodeMachineState& machineState, MovementSystemNumber msNumber) noexcept;	// Clean up the state machine side effects of one stack frame that is being aborted
+	void CheckAbortedProbing(MovementSystemNumber msNumber) noexcept;						// Disarm the probe of an aborted probing command once its probing move has stopped
 	bool DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print due to a command in the file itself
 	bool DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print returning true if successful, false if we can't yet
 	void CheckForDeferredPause(GCodeBuffer& gb) noexcept;									// Check if a pause is pending, action it if so
@@ -758,6 +762,7 @@ private:
 	int8_t tapsDone;							// how many times we tapped the current point at the slow speed
 	bool acceptReading;							// true if we are going to accept the reading of the previous tap
 	uint8_t currentZProbeNumber;				// which Z probe a G29 or G30 command is using
+	std::atomic<int8_t> abortedProbeToDisarm[NumMovementSystems];	// per movement system, the probe an aborted probing command left armed until its probing move has stopped, or -1
 #if SUPPORT_PROBE_POINTS_FILE
 	bool probePointsFileLoaded;					// true if we loaded a probe point file since we last cleared the grid
 #endif
