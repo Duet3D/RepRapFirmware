@@ -1303,8 +1303,13 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 						reply.copy("Pausing is already pending");
 					}
 				}
-				else if (!DoAsynchronousPause(gb, PrintPausedReason::user, GCodeState::pausing1))
+				else if (DoAsynchronousPause(gb, PrintPausedReason::user, GCodeState::pausing1))
 				{
+					pauseChannelWaiting = nullptr;
+				}
+				else
+				{
+					pauseChannelWaiting = &gb;				// the job must not complete before we have got the movement locks
 					return false;
 				}
 				break;
@@ -2605,7 +2610,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 							// If the last move hasn't gone yet, update its feed rate if it is not a firmware retraction
 							if (ms.segmentsLeft != 0 && ms.applyM220M221)
 							{
-								ms.feedRate *= newSpeedFactor / ms.speedFactor;
+								ms.feedRate *= ms.inverseTimeMode ? ms.speedFactor / newSpeedFactor : newSpeedFactor / ms.speedFactor;	// in inverse time mode the feed rate is a duration
 							}
 							ms.speedFactor = newSpeedFactor;
 							reprap.MoveUpdated();

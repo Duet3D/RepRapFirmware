@@ -497,8 +497,13 @@ private:
 	void CheckForDeferredPause(GCodeBuffer& gb) noexcept;									// Check if a pause is pending, action it if so
 	void ProcessEvent(GCodeBuffer& gb) noexcept;											// Start processing a new event
 
+	bool YieldToWaitingPause(GCodeBuffer& gb) noexcept;										// At the end of the job file, let M25 from another channel have the movement locks if it is waiting for them
+
 #if HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS
 	bool DoEmergencyPause() noexcept;														// Do an emergency pause following loss of power or a motor stall
+# if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+	void RewindAfterEmergencyPause() noexcept;												// Set the job files back to where an emergency pause interrupted them
+# endif
 #endif
 
 	// Bed probing
@@ -554,6 +559,7 @@ private:
 	void DeployZProbe(GCodeBuffer& gb) noexcept;
 	void RetractZProbe(GCodeBuffer& gb) noexcept;
 	void CheckIfMoreTapsNeeded(GCodeBuffer& gb, const ZProbe& zp) noexcept;		// Decide whether we have probed the current point sufficient times
+	void SetZDatumFromProbe(MovementState& ms, const ZProbe& zp, bool atTriggerHeight) noexcept;	// Set the Z datum from the probe result and zero the height map at the probe point
 
 	void AppendAxes(const StringRef& reply, AxesBitmap axes) const noexcept;	// Append a list of axes to a string
 
@@ -586,6 +592,7 @@ private:
 	bool IsAxisFree(unsigned int axis) const noexcept;														// test whether an axis is unowned
 	bool DoSync(GCodeBuffer& gb) noexcept;																	// sync with the other stream returning true if done, false if we need to wait for it
 	bool SyncWith(GCodeBuffer& thisGb, const GCodeBuffer& otherGb) noexcept;								// synchronise motion systems
+	void SetPauseCoordinatesOfAxesNotOwned(MovementState& ms) noexcept;										// make the pause restore point hold the actual positions of the axes that the motion system does not own
 #endif
 
 #if SUPPORT_KEEPOUT_ZONES
@@ -659,6 +666,7 @@ private:
 	bool active;								// Live and running?
 	bool stopped;								// set after emergency stop has been executed
 	const char *_ecv_array null deferredPauseCommandPending;
+	const GCodeBuffer *_ecv_null pauseChannelWaiting;	// the channel other than the job file whose M25 is waiting for the movement locks
 	PauseState pauseState;						// whether the machine is running normally or is pausing, paused or resuming
 	bool runningConfigFile;						// We are running config.g during the startup process
 	bool doingToolChange;						// We are running tool change macros
@@ -770,6 +778,9 @@ private:
 #if SUPPORT_ASYNC_MOVES
 	CollisionAvoider collisionChecker;			// currently we support just one collision avoider
 	MovementSystemNumber pausedMovementSystemNumber;
+#endif
+#if (HAS_MASS_STORAGE || HAS_SBC_INTERFACE) && (HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS)
+	FilePosition emergencyRestartPositions[NumMovementSystems];	// where each job file stream has to carry on after an emergency pause
 #endif
 #if SUPPORT_KEEPOUT_ZONES
 	KeepoutZone keepoutZone;					// currently we support just one keepout zone

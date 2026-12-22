@@ -281,6 +281,7 @@ void GCodes::Reset() noexcept
 	ClearProbePointsInvalid();
 #endif
 	deferredPauseCommandPending = nullptr;
+	pauseChannelWaiting = nullptr;
 	firmwareUpdateModuleMap.Clear();
 	isFlashing = false;
 #if SUPPORT_PANELDUE_FLASH
@@ -697,6 +698,10 @@ bool GCodes::DoFilePrint(GCodeBuffer& gb, const StringRef& reply) noexcept
 					return false;
 				}
 # endif
+				if (YieldToWaitingPause(gb))
+				{
+					return false;
+				}
 				StopPrint(&gb, StopPrintReason::normalCompletion);
 				return true;
 			}
@@ -838,6 +843,10 @@ bool GCodes::DoFilePrint(GCodeBuffer& gb, const StringRef& reply) noexcept
 					return false;
 				}
 # endif
+				if (YieldToWaitingPause(gb))
+				{
+					return false;
+				}
 				StopPrint(&gb, StopPrintReason::normalCompletion);
 			}
 			else
@@ -989,6 +998,7 @@ bool GCodes::DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCode
 		otherMs.GetPauseRestorePoint().axesAndExtrudersOwned.Clear();
 	}
 	ms.GetPauseRestorePoint().axesAndExtrudersOwned = axesOwned;
+	SetPauseCoordinatesOfAxesNotOwned(ms);
 #endif
 
 #if SUPPORT_LASER
@@ -1041,6 +1051,13 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		return false;
 	}
 
+#if HAS_SBC_INTERFACE
+	FilePosition sbcPausePosition = noFilePosition;
+#endif
+#if SUPPORT_ASYNC_MOVES
+	FilePosition earliestFilePosition = noFilePosition;
+#endif
+
 	for (MovementState& ms : moveStates)
 	{
 		ms.pausedInMacro = false;
@@ -1075,6 +1092,10 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		// We may be spinning another channel, and the SBC task pops this channel's macros too (MacroCompleted), so keep it out while we change this channel
 		MutexLocker fileLock(fgb.mutex);
 
+#if HAS_SBC_INTERFACE
+		// Between commands the binary parser still holds the position of the last one, which has been executed, and only the SBC knows where the next one starts
+		const bool sbcPositionUnknown = fgb.IsBinary() && !fgb.IsDoingFileMacro() && fgb.IsCompletelyIdle();
+#endif
 		if (!movesSkipped && !waitingMoveSkipped)
 		{
 			// We were not able to skip any moves, and there is no move waiting
@@ -1096,10 +1117,39 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 				ms.pausedInMacro = true;
 				fgb.PopState(false);
 			}
+#if SUPPORT_ASYNC_MOVES
+			if (ms.pausedInMacro)
+			{
+				fgb.OriginalMachineState().firstCommandAfterRestart = true;
+			}
+#endif
 #if SUPPORT_LASER || SUPPORT_IOBITS
 			ms.GetPauseRestorePoint().laserPwmOrIoBits = ms.laserPwmOrIoBits;
 #endif
 		}
+
+#if SUPPORT_ASYNC_MOVES
+		// A job file stream that has not been forked feeds all motion systems, so it carries on at the earliest of their positions.
+		// The stream may have read past a M596 since it queued the moves we have discarded, so it must command their motion system when it reads them again.
+		// Resuming restores the feed rate only for a stream that is still executing a command, so do that here too
+		const bool isEarliest = !fgb.ExecutingAll() || ms.GetPauseRestorePoint().filePos < earliestFilePosition;
+		if (isEarliest && (movesSkipped || waitingMoveSkipped) && ms.GetPauseRestorePoint().filePos != noFilePosition && !fgb.IsDoingFileMacro())
+		{
+			fgb.LatestMachineState().feedRate = ms.GetPauseRestorePoint().originalFeedRate;
+			fgb.SetActiveQueueNumber(ms.GetNumber());
+		}
+		if (isEarliest)
+		{
+			earliestFilePosition = ms.GetPauseRestorePoint().filePos;
+		}
+#endif
+#if HAS_SBC_INTERFACE || HAS_MASS_STORAGE
+# if SUPPORT_ASYNC_MOVES
+		const FilePosition restartPosition = earliestFilePosition;
+# else
+		const FilePosition restartPosition = ms.GetPauseRestorePoint().filePos;
+# endif
+#endif
 
 		// Replace the paused machine coordinates by user coordinates, which we updated earlier if they were returned by Move::PausePrint
 		for (size_t axis = 0; axis < numVisibleAxes; ++axis)
@@ -1110,7 +1160,7 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_SBC_INTERFACE
 		if (reprap.UsingSbcInterface())
 		{
-			fgb.RestartFrom(ms.GetPauseRestorePoint().filePos);					// clear the next move
+			fgb.RestartFrom(restartPosition);									// clear the next move
 			UnlockAll(fgb);														// release any locks it had
 		}
 		else
@@ -1119,12 +1169,12 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_MASS_STORAGE
 			// If we skipped any moves, reset the file pointer to the start of the first move we need to replay
 			// The following could be delayed until we resume the print
-			if (ms.GetPauseRestorePoint().filePos != noFilePosition)
+			if (restartPosition != noFilePosition)
 			{
 				FileData& fdata = fgb.LatestMachineState().fileState;
 				if (fdata.IsLive())
 				{
-					fgb.RestartFrom(ms.GetPauseRestorePoint().filePos);			// TODO we ought to restore the line number too, but currently we don't save it
+					fgb.RestartFrom(restartPosition);							// TODO we ought to restore the line number too, but currently we don't save it
 					UnlockAll(fgb);												// release any locks it had
 				}
 			}
@@ -1149,13 +1199,14 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 #if SUPPORT_ASYNC_MOVES
 		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// the axes are released at standstill, so resuming needs this to know which motion system restores which axis
+		SetPauseCoordinatesOfAxesNotOwned(ms);
 #endif
 
 #if HAS_SBC_INTERFACE
-		if (reprap.UsingSbcInterface() && ms.GetNumber() == 0)
+		// A single stream feeds all motion systems unless it has been forked, so the SBC has to resume from the earliest of their positions
+		if (&fgb == FileGCode() && (movesSkipped || waitingMoveSkipped || !sbcPositionUnknown))
 		{
-			// Prepare notification for the SBC
-			reprap.GetSbcInterface().SetPauseReason(ms.GetPauseRestorePoint().filePos, reason);
+			sbcPausePosition = min<FilePosition>(sbcPausePosition, ms.GetPauseRestorePoint().filePos);
 		}
 #endif
 
@@ -1165,6 +1216,13 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 			ms.GetPauseRestorePoint().filePos = 0;
 		}
 	}
+
+#if HAS_SBC_INTERFACE
+	if (reprap.UsingSbcInterface())
+	{
+		reprap.GetSbcInterface().SetPauseReason(sbcPausePosition, reason);
+	}
+#endif
 
 #if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 	if (!IsSimulating())
@@ -1190,6 +1248,23 @@ void GCodes::CheckForDeferredPause(GCodeBuffer& gb) noexcept
 		gb.PutAndDecode(deferredPauseCommandPending);
 		deferredPauseCommandPending = nullptr;
 	}
+}
+
+// This is called when a job file stream has reached the end of the file and is about to stop the print.
+// If M25 from another channel is waiting for the movement locks, release ours and return true. The job must not complete before that command gets them, else there would be nothing left to pause.
+// We held our lock while the last moves were executed, so the pause could not start before now.
+bool GCodes::YieldToWaitingPause(GCodeBuffer& gb) noexcept
+{
+	if (pauseChannelWaiting != nullptr)
+	{
+		if (pauseChannelWaiting->IsExecuting() && pauseChannelWaiting->GetCommandLetter() == 'M' && pauseChannelWaiting->GetCommandNumber() == 25)
+		{
+			UnlockMovement(gb);
+			return true;
+		}
+		pauseChannelWaiting = nullptr;			// that channel has been aborted or invalidated, so it no longer holds the command
+	}
+	return false;
 }
 
 // Return true if we are printing from SD card and not pausing, paused or resuming
@@ -1262,20 +1337,33 @@ bool GCodes::DoEmergencyPause() noexcept
 	// Save the resume info, stop movement immediately and run the low voltage pause script to lift the nozzle etc.
 	GrabMovement(*AutoPauseGCode());
 
+#if HAS_SBC_INTERFACE
+	FilePosition sbcPausePosition = noFilePosition;
+#endif
+#if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+	for (FilePosition& pos : emergencyRestartPositions)
+	{
+		pos = noFilePosition;
+	}
+#endif
+
 	for (MovementState& ms : moveStates)
 	{
+		GCodeBuffer& fgb = *GetFileGCode(ms.GetNumber());
+
 		// When we use RTOS there is a possible race condition in the following, because we might try to pause when a waiting move has just been added
 		// but before the gcode buffer has been re-initialised ready for the next command. So start a critical section.
 		TaskCriticalSectionLocker lock;
 
 		const bool movesSkipped = reprap.GetMove().LowPowerOrStallPause(ms);
+		const bool waitingMoveSkipped = !movesSkipped && ms.segmentsLeft != 0 && ms.filePos != noFilePosition;
 		if (movesSkipped)
 		{
 			// The LowPowerOrStallPause call has filled in the restore point with machine coordinates
 			ToolOffsetInverseTransform(ms, ms.GetPauseRestorePoint().moveCoords, ms.currentUserPosition);	// transform the returned coordinates to user coordinates
 			ms.ClearMove();
 		}
-		else if (ms.segmentsLeft != 0 && ms.filePos != noFilePosition)
+		else if (waitingMoveSkipped)
 		{
 			// We were not able to skip any moves, however we can skip the remaining segments of this current move
 			ToolOffsetInverseTransform(ms, ms.initialCoords, ms.currentUserPosition);
@@ -1293,10 +1381,10 @@ bool GCodes::DoEmergencyPause() noexcept
 		else
 		{
 			// We were not able to skip any moves, and if there is a move waiting then we can't skip that one either
-			ms.GetPauseRestorePoint().originalFeedRate = FileGCode()->LatestMachineState().feedRate;
+			ms.GetPauseRestorePoint().originalFeedRate = fgb.LatestMachineState().feedRate;
 			ms.GetPauseRestorePoint().virtualExtruderPosition = ms.latestVirtualExtruderPosition;
 
-			ms.GetPauseRestorePoint().filePos = FileGCode()->GetPrintingFilePosition(true);	//TODO separate restore point per channel
+			ms.GetPauseRestorePoint().filePos = fgb.GetPrintingFilePosition(true);
 			ms.GetPauseRestorePoint().proportionDone = 0.0;
 
 #if SUPPORT_LASER || SUPPORT_IOBITS
@@ -1304,14 +1392,23 @@ bool GCodes::DoEmergencyPause() noexcept
 #endif
 		}
 
-
 #if HAS_SBC_INTERFACE
-		if (reprap.UsingSbcInterface() && ms.GetNumber() == 0)
+		if (&fgb == FileGCode() && (movesSkipped || waitingMoveSkipped || !(fgb.IsBinary() && !fgb.IsDoingFileMacro() && fgb.IsCompletelyIdle())))		// see DoAsynchronousPause
 		{
-			PrintPausedReason reason = platform.IsPowerOk() ? PrintPausedReason::stall : PrintPausedReason::lowVoltage;
-			reprap.GetSbcInterface().SetEmergencyPauseReason(ms.GetPauseRestorePoint().filePos, reason);
-			reprap.GetSbcInterface().EventOccurred(true);
+			sbcPausePosition = min<FilePosition>(sbcPausePosition, ms.GetPauseRestorePoint().filePos);
 		}
+#endif
+#if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+		// A stream that has not been forked serves all motion systems, so it carries on at the earliest of their positions
+		FilePosition& restartPosition = emergencyRestartPositions[(&fgb == FileGCode()) ? 0 : ms.GetNumber()];
+		restartPosition = min<FilePosition>(restartPosition, ms.GetPauseRestorePoint().filePos);
+#endif
+#if SUPPORT_ASYNC_MOVES
+		if ((movesSkipped || waitingMoveSkipped) && !fgb.ExecutingAll())
+		{
+			fgb.SetActiveQueueNumber(ms.GetNumber());										// see DoAsynchronousPause
+		}
+		ms.GetPauseRestorePoint().axesAndExtrudersOwned = ms.GetAxesAndExtrudersOwned();	// resuming needs this to know which motion system restores which axis
 #endif
 
 		ms.codeQueue->PurgeEntries();
@@ -1321,6 +1418,9 @@ bool GCodes::DoEmergencyPause() noexcept
 		{
 			ms.GetPauseRestorePoint().moveCoords[axis] = ms.currentUserPosition[axis];
 		}
+#if SUPPORT_ASYNC_MOVES
+		SetPauseCoordinatesOfAxesNotOwned(ms);
+#endif
 
 		if (ms.GetPauseRestorePoint().filePos == noFilePosition)
 		{
@@ -1331,10 +1431,69 @@ bool GCodes::DoEmergencyPause() noexcept
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 	}
 
+#if HAS_SBC_INTERFACE
+	if (reprap.UsingSbcInterface())
+	{
+		RewindAfterEmergencyPause();
+		{
+			// The SBC sends everything from the pause position again, so drop the job codes that have been received but not executed yet.
+			// The SBC task keeps the file channels invalidated only while the pause is being reported, so it must see both at once
+			TaskCriticalSectionLocker lock;
+			FileGCode()->Invalidate();
+# if SUPPORT_ASYNC_MOVES
+			File2GCode()->Invalidate();
+# endif
+			reprap.GetSbcInterface().SetEmergencyPauseReason(sbcPausePosition, platform.IsPowerOk() ? PrintPausedReason::stall : PrintPausedReason::lowVoltage);
+		}
+		reprap.GetSbcInterface().EventOccurred(true);
+	}
+#endif
+
 	pauseState = PauseState::paused;
 
 	return true;
 }
+
+# if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+
+// Set each job file stream back to the first command that an emergency pause did not complete, so that M24 resumes the print like resurrect.g does.
+// Seeking backwards in a large file takes time, so in standalone mode this must wait until the resume info has been saved.
+// In standalone mode a stream that is executing a macro has the macro file open instead of the job file, so it has to carry on from where it is.
+void GCodes::RewindAfterEmergencyPause() noexcept
+{
+	for (size_t i = 0; i < NumMovementSystems; i++)
+	{
+		GCodeBuffer& fgb = *GetFileGCode(i);
+		MutexLocker fileLock(fgb.mutex);
+
+#  if HAS_SBC_INTERFACE
+		if (reprap.UsingSbcInterface())
+		{
+			// The SBC closes the macros of the job when it is told about the pause
+			while (fgb.LatestMachineState().doingFileMacro)
+			{
+				fgb.PopState(false);
+			}
+		}
+#  endif
+		if (emergencyRestartPositions[i] != noFilePosition && !fgb.IsDoingFileMacro() && fgb.IsDoingFile())
+		{
+#  if SUPPORT_ASYNC_MOVES
+			// Resuming restores these only for a stream that is still executing a command
+			const MovementSystemNumber msNumber = (fgb.ExecutingAll() && moveStates[0].GetPauseRestorePoint().filePos != emergencyRestartPositions[i]) ? 1 : i;
+			fgb.LatestMachineState().feedRate = moveStates[msNumber].GetPauseRestorePoint().originalFeedRate;
+			if (fgb.ExecutingAll() && moveStates[0].GetPauseRestorePoint().filePos != moveStates[1].GetPauseRestorePoint().filePos)
+			{
+				fgb.SetActiveQueueNumber(msNumber);
+			}
+#  endif
+			fgb.RestartFrom(emergencyRestartPositions[i]);
+			UnlockAll(fgb);
+		}
+	}
+}
+
+# endif
 
 #endif
 
@@ -1459,7 +1618,7 @@ void GCodes::SaveResumeInfo(bool wasPowerFailure) noexcept
 				{
 					float coords2[MaxAxes];
 					ToolOffsetTransform(moveStates[i], moveStates[i].GetPauseRestorePoint().moveCoords, coords2);
-					moveStates[i].GetAxesAndExtrudersOwned().Iterate([&coords, coords2](unsigned int bitNum, unsigned int) noexcept { coords[bitNum] = coords2[bitNum]; });
+					moveStates[i].GetPauseRestorePoint().axesAndExtrudersOwned.Iterate([&coords, coords2](unsigned int bitNum, unsigned int) noexcept { coords[bitNum] = coords2[bitNum]; });
 				}
 #endif
 				String<StringLength100> buf2, buf3;
@@ -1942,6 +2101,7 @@ void GCodes::LoadFeedrateFromGCode(GCodeBuffer& gb, MovementState& ms) THROWS(GC
 	else
 	{
 		ms.applyM220M221 = false;
+		ms.inverseTimeMode = false;
 		ms.feedRate = ConvertSpeedFromMmPerMin(MaximumG0FeedRate);						// use maximum feed rate, the M203 parameters will limit it
 		ms.usingStandardFeedrate = false;
 	}
@@ -2046,7 +2206,7 @@ bool GCodes::LoadExtrusionFromGCode(GCodeBuffer& gb, MovementState& ms) THROWS(G
 #endif
 					}
 				}
-				if (!(ms.linearAxesMentioned || ms.rotationalAxesMentioned) && ms.usingStandardFeedrate)
+				if (!(ms.linearAxesMentioned || ms.rotationalAxesMentioned) && ms.usingStandardFeedrate && !ms.inverseTimeMode)
 				{
 					// For E3D: If the total mix ratio is greater than 1.0 then we should scale the feed rate accordingly, e.g. for dual serial extruder drives
 					ms.feedRate *= totalMix;
@@ -2669,7 +2829,11 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 				moveLengthSquared += fsquare(ms.currentUserPosition[Z_AXIS] - initialUserPosition[Z_AXIS]);
 			}
 			const float moveLength = fastSqrtf(moveLengthSquared);
-			const float moveTime = moveLength/(ms.feedRate * StepClockRate);		// this is a best-case time, often the move will take longer
+			// The move never runs slower than the minimum movement speed, and a time worked out from a lower feed rate would split it into millions of segments
+			// In inverse time mode the feed rate is the move duration in step clocks
+			const float moveTime = ms.inverseTimeMode
+									? min<float>(ms.feedRate, moveLength / move.MinMovementSpeed()) / StepClockRate
+										: moveLength/(max<float>(ms.feedRate, move.MinMovementSpeed()) * StepClockRate);		// this is a best-case time, often the move will take longer
 
 #if SUPPORT_LASER
 			if (machineType == MachineType::laser && isCoordinated && ms.laserPixelData.numPixels > 1)
@@ -3168,8 +3332,9 @@ bool GCodes::DoArcMove(GCodeBuffer& gb, bool clockwise) THROWS(GCodeException)
 	// For the arc to deviate up to MaxArcDeviation from the ideal, the segment length should be sqrtf(8 * arcRadius * MaxArcDeviation + fsquare(MaxArcDeviation))
 	// We leave out the square term because it is very small
 	// In CNC applications even very small deviations can be visible, so we use a smaller segment length at low speeds
+	const float arcSpeed = ms.inverseTimeMode ? (ms.arcRadius * totalArc) / ms.feedRate : ms.feedRate;		// in inverse time mode the feed rate is the move duration
 	const float arcSegmentLength = constrain<float>
-									(	min<float>(fastSqrtf(8 * ms.arcRadius * MaxArcDeviation), ms.feedRate * StepClockRate * (1.0/MaxArcSegmentsPerSec)),
+									(	min<float>(fastSqrtf(8 * ms.arcRadius * MaxArcDeviation), arcSpeed * StepClockRate * (1.0/MaxArcSegmentsPerSec)),
 										MinArcSegmentLength,
 										MaxArcSegmentLength
 									);
@@ -3217,6 +3382,11 @@ void GCodes::FinaliseMove(GCodeBuffer& gb, MovementState& ms) noexcept
 			ms.segMoveState = SegmentedMoveState::active;
 			gb.SetState(GCodeState::waitingForSegmentedMoveToGo);
 
+			if (ms.inverseTimeMode)
+			{
+				ms.feedRate /= ms.totalSegments;								// the inverse time duration is for the whole move
+			}
+
 			for (size_t extruder = 0; extruder < numExtruders; ++extruder)
 			{
 				ms.coords[ExtruderToLogicalDrive(extruder)] /= ms.totalSegments;		// change the extrusion to extrusion per segment
@@ -3234,6 +3404,10 @@ void GCodes::FinaliseMove(GCodeBuffer& gb, MovementState& ms) noexcept
 		else
 		{
 			ms.segMoveState = SegmentedMoveState::inactive;
+			if (ms.inverseTimeMode && ms.moveFractionToSkip < 1.0)
+			{
+				ms.feedRate *= 1.0 - ms.moveFractionToSkip;						// a resumed move only has the rest of its duration left
+			}
 		}
 
 		ms.segmentsLeftToStartAt = ms.totalSegments;
@@ -3426,7 +3600,7 @@ void GCodes::NewSegmentableMoveAvailable(MovementState& ms) noexcept
 			moveLengthSquared += fsquare(ms.coords[effectiveZAxis] - ms.initialCoords[effectiveZAxis]);
 		}
 		const float moveLength = fastSqrtf(moveLengthSquared);
-		const float moveTime = moveLength/(ms.feedRate * StepClockRate);	// this is a best-case time, often the move will take longer
+		const float moveTime = moveLength/(max<float>(ms.feedRate, reprap.GetMove().MinMovementSpeed()) * StepClockRate);	// this is a best-case time, often the move will take longer
 		ms.totalSegments = (unsigned int)max<long>(1, lrintf(min<float>(moveLength * kin.GetReciprocalMinSegmentLength(), moveTime * kin.GetSegmentsPerSecond())));
 	}
 	else
@@ -3780,6 +3954,8 @@ void GCodes::StartPrinting(bool fromStart) noexcept
 		FileGCode()->LatestMachineState().inverseTimeMode = false;			// default to standard feedrate mode
 #if SUPPORT_ASYNC_MOVES
 		FileGCode()->ExecuteAll();											// execute commands for all movement systems initially
+		FileGCode()->SetActiveQueueNumber(0);								// a job that was cancelled may have left another motion system selected
+		FileGCode()->LatestMachineState().firstCommandAfterRestart = false;	// it may also have been paused in a macro
 #endif
 	}
 
@@ -4710,6 +4886,7 @@ float GCodes::GetRawExtruderTotalByDrive(size_t extruder) const noexcept
 void GCodes::StopPrint(GCodeBuffer *_ecv_null gbp, StopPrintReason reason) noexcept
 {
 	deferredPauseCommandPending = nullptr;
+	pauseChannelWaiting = nullptr;
 	pauseState = PauseState::notPaused;
 
 #if HAS_SBC_INTERFACE || HAS_MASS_STORAGE || HAS_EMBEDDED_FILES
@@ -5487,6 +5664,26 @@ void GCodes::UnlockMovementTakenBelow(const GCodeBuffer& gb, MovementSystemNumbe
 void GCodes::UnlockMovement(const GCodeBuffer& gb) noexcept
 {
 	UnlockMovementFrom(gb, 0);
+}
+
+// A motion system knows only the positions of the axes that it has moved itself, so when we pause give its restore point the actual positions of the axes it does not own.
+// Otherwise resuming would move an axis that another motion system has moved and released since to the position it had before.
+// The axes that the motion system owned must have been recorded in the restore point before this is called.
+void GCodes::SetPauseCoordinatesOfAxesNotOwned(MovementState& ms) noexcept
+{
+	float machineCoords[MaxAxes], userCoords[MaxAxes];
+	Move& move = reprap.GetMove();
+	move.MotorStepsToCartesian(MovementState::GetLastKnownEndpoints(), numVisibleAxes, numTotalAxes, machineCoords);
+	move.InverseAxisAndBedTransform(machineCoords, ms.currentTool);
+	ToolOffsetInverseTransform(ms, machineCoords, userCoords);
+	RestorePoint& rp = ms.GetPauseRestorePoint();
+	for (size_t axis = 0; axis < numVisibleAxes; axis++)
+	{
+		if (!rp.axesAndExtrudersOwned.IsBitSet(axis))
+		{
+			rp.moveCoords[axis] = userCoords[axis];
+		}
+	}
 }
 
 // Grab all movement locks even if other channels owns them

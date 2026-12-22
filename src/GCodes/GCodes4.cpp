@@ -636,23 +636,17 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 					}
 				}
 
-				for (size_t axis = 0; axis < numVisibleAxes; ++axis)
+				// Allocate the axes that this motion system may restore. Another motion system may have moved them during the pause, and allocating them updates our user coordinates.
+				// That overwrites the coordinates of all axes, so it must be complete before we set any of them
+				AxesBitmap axesToRestore;
+				for (size_t axis = 0; axis < numVisibleAxes; axis++)
 				{
 					// We may restore this axis if this motion system owned it when we paused, or no other one did and either this motion system owns it now or this is motion system 0 and the axis is free
-					if (   (   axesOwnedAtPause.IsBitSet(axis)
-							|| (!axesOwnedByOthersAtPause.IsBitSet(axis) && (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis))))
-						   )
-						&& tempMs.currentUserPosition[axis] != tempMs.GetPauseRestorePoint().moveCoords[axis]
+					if (   axesOwnedAtPause.IsBitSet(axis)
+						|| (!axesOwnedByOthersAtPause.IsBitSet(axis) && (tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis) || (tempMs.GetNumber() == 0 && IsAxisFree(axis))))
 					   )
 					{
-						// This motion system may restore the position of this axis
-						if (axis == Z_AXIS && state == GCodeState::resuming1)
-						{
-							zPendingRestore = true;								// restore Z next time
-							continue;
-						}
-
-						if (!tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis))		// if we don't own the axis
+						if (!tempMs.GetAxesAndExtrudersOwned().IsBitSet(axis))
 						{
 							try
 							{
@@ -660,11 +654,23 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 							}
 							catch (const GCodeException& exc)
 							{
-								continue;											// we failed to allocate the axis - should not happen
+								continue;											// the motion system that ran resume.g still owns the axis
 							}
 						}
+						axesToRestore.SetBit(axis);
+					}
+				}
 
-						// AllocateAxes updates the user coordinates, so we need to set them up here not earlier
+				for (size_t axis = 0; axis < numVisibleAxes; axis++)
+				{
+					if (axesToRestore.IsBitSet(axis) && tempMs.currentUserPosition[axis] != tempMs.GetPauseRestorePoint().moveCoords[axis])
+					{
+						if (axis == Z_AXIS && state == GCodeState::resuming1)
+						{
+							zPendingRestore = true;								// restore Z next time
+							continue;
+						}
+
 						tempMs.currentUserPosition[axis] = tempMs.GetPauseRestorePoint().moveCoords[axis];
 						if (move.IsAxisLinear(axis))
 						{
@@ -990,6 +996,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 						SetMoveBufferDefaults(ms);
 						if (!platform.GetEndstops().EnableZProbe(currentZProbeNumber) || !zp->SetProbing(true))
 						{
+							reprap.GetHeat().SuspendHeaters(false);
+							zp->SetProbing(false);
 							gb.LatestMachineState().SetError("failed to enable probe");
 							gb.SetState(GCodeState::checkError);
 							RetractZProbe(gb);
@@ -1352,7 +1360,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		{
 			// Head has finished moving to the correct XY position and BLTouch has been deployed
 			lastProbedTime = millis();								// start the probe recovery timer
-			if (platform.GetZProbeOrDefault(currentZProbeNumber)->GetTurnHeatersOff())
+			const auto zp = platform.GetZProbeOrDefault(currentZProbeNumber);
+			if (zp->GetProbeType() != ZProbeType::none && zp->GetTurnHeatersOff())
 			{
 				reprap.GetHeat().SuspendHeaters(true);
 			}
@@ -1399,6 +1408,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 						SetMoveBufferDefaults(ms);
 						if (!platform.GetEndstops().EnableZProbe(currentZProbeNumber) || !zp->SetProbing(true))
 						{
+							reprap.GetHeat().SuspendHeaters(false);
+							zp->SetProbing(false);
 							gb.LatestMachineState().SetError("failed to enable probe");
 							gb.SetState(GCodeState::checkError);
 							RetractZProbe(gb);
@@ -1474,10 +1485,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 				if (tapsDone <= 1 && !hadProbingError)
 				{
 					// Reset the Z axis origin according to the height error so that we can move back up to the dive height
-					ms.coords[Z_AXIS] = zp->GetActiveModeTriggerHeight();
-					ToolOffsetInverseTransform(ms);
-					ms.SetNewPositionOfOwnedAxes();
-					move.SetZeroHeightError(ms.coords, zp.Ptr());
+					SetZDatumFromProbe(ms, *zp, true);
 
 					g30zHeightErrorSum = g30zHeightError = 0.0;					// there is no longer any height error from this probe
 					SetAxisIsHomed(Z_AXIS);										// this is only correct if the Z axis is Cartesian-like, but other architectures must be homed before probing anyway
@@ -1502,6 +1510,10 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			// Move back up to the dive height before we change anything, in particular before we adjust leadscrews
 			SetMoveBufferDefaults(ms);
 			ms.coords[Z_AXIS] = zp->GetStartingHeight(acceptReading, g30zHeightError);
+			if (g30ProbePointIndex < 0 && !hadProbingError)
+			{
+				ms.coords[Z_AXIS] += g30HValue;					// plain G30 set the Z datum to the trigger height plus H, so measure the dive height from there
+			}
 			ms.feedRate = zp->GetTravelSpeed();
 			ms.linearAxesMentioned = true;
 			NewSingleSegmentMoveAvailable(ms);
@@ -1531,10 +1543,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			else
 			{
 				// Setting the Z height with G30
-				ms.coords[Z_AXIS] -= g30zHeightError;
-				ToolOffsetInverseTransform(ms);
-				ms.SetNewPositionOfOwnedAxes();
-				move.SetZeroHeightError(ms.coords, zp.Ptr());
+				SetZDatumFromProbe(ms, *zp, false);
 			}
 			gb.AdvanceState();
 			if (zp->GetProbeType() != ZProbeType::blTouch)			// if it's a BLTouch then we have already retracted it
@@ -1552,11 +1561,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 			{
 				// G30 with a silly Z value and S=1 is equivalent to G30 with no parameters in that it sets the current Z height
 				// This is useful because it adjusts the XY position to account for the probe offset.
-				ms.coords[Z_AXIS] -= g30zHeightError;
-				ToolOffsetInverseTransform(ms);
-				ms.SetNewPositionOfOwnedAxes();
-				const auto zp = platform.GetZProbeOrDefault(currentZProbeNumber);
-				move.SetZeroHeightError(ms.coords, zp.Ptr());
+				SetZDatumFromProbe(ms, *platform.GetZProbeOrDefault(currentZProbeNumber), false);
 			}
 			else if (g30SValue >= -1)
 			{
@@ -1623,7 +1628,7 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		{
 			const auto zp = platform.GetEndstops().GetZProbe(straightProbeSettings.GetZProbeToUse());
 			lastProbedTime = millis();			// start the probe recovery timer
-			if (zp.IsNotNull() && zp->GetTurnHeatersOff())
+			if (zp.IsNotNull() && zp->GetProbeType() != ZProbeType::none && zp->GetTurnHeatersOff())
 			{
 				reprap.GetHeat().SuspendHeaters(true);
 			}
@@ -1666,6 +1671,8 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 						SetMoveBufferDefaults(ms);
 						if (!platform.GetEndstops().EnableZProbe(straightProbeSettings.GetZProbeToUse(), probingAway) || !zp->SetProbing(true))
 						{
+							reprap.GetHeat().SuspendHeaters(false);
+							zp->SetProbing(false);
 							gb.LatestMachineState().SetError("failed to enable probe");
 							gb.SetState(GCodeState::checkError);
 							RetractZProbe(gb);
@@ -1890,6 +1897,14 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 		{
 # if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 			SaveResumeInfo(true);											// create the resume file so that we can resume after power down
+# endif
+# if HAS_MASS_STORAGE
+#  if HAS_SBC_INTERFACE
+			if (!reprap.UsingSbcInterface())
+#  endif
+			{
+				RewindAfterEmergencyPause();
+			}
 # endif
 			platform.Message(LoggedGenericMessage, "Print auto-paused due to low voltage\n");
 			gb.SetState(GCodeState::normal);

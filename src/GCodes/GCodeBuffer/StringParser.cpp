@@ -258,7 +258,8 @@ bool StringParser::Put(char c) noexcept
 			AddToChecksum(c);
 			if (c == ')')
 			{
-				gb.bufferState = GCodeBufferState::parsingGCode;
+				// White space after a comment at the start of the line must not be stored, because the command has to start at the beginning of the buffer
+				gb.bufferState = (gcodeLineEnd == 0) ? GCodeBufferState::parsingWhitespace : GCodeBufferState::parsingGCode;
 			}
 			break;
 

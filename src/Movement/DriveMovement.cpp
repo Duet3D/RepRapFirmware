@@ -674,8 +674,18 @@ void DriveMovement::CheckSegment(unsigned int line, MoveSegment *seg) noexcept
 
 void DriveMovement::StopDriverFromRemote() noexcept
 {
-	int32_t dummy;
-	(void)StopLogicalDrive(dummy);
+	AtomicCriticalSectionLocker lock;
+	int32_t netStepsTaken;
+	if (StopLogicalDrive(netStepsTaken))
+	{
+#if SUPPORT_PHASE_STEPPING
+		if (IsPhaseStepEnabled())
+		{
+			currentMotorPosition = positionAtMoveStart + netStepsTaken;		// phase stepping truncates currentMotorPosition, round it like the main board
+		}
+#endif
+		distanceCarriedForwards = 0.0;
+	}
 }
 
 #endif

@@ -207,7 +207,7 @@ inline int32_t DriveMovement::GetNetStepsTakenThisMove() const noexcept
 #if SUPPORT_PHASE_STEPPING
 	if (phaseStepControl.IsEnabled())
 	{
-		return (int32_t)(GetPhaseStepsTakenThisSegment() + phaseStepsTakenSinceMoveStart);
+		return lrintf(GetPhaseStepsTakenThisSegment() + phaseStepsTakenSinceMoveStart);
 	}
 #endif
 	return currentMotorPosition - positionAtMoveStart;
@@ -218,6 +218,12 @@ inline int32_t DriveMovement::GetNetStepsTakenThisMove() const noexcept
 inline bool DriveMovement::IsPrintingExtruderMovement() const noexcept
 {
 	return !segmentFlags.nonPrintingMove;
+}
+
+// Return true if the segment that this drive is executing or waiting to start belongs to a move that checks endstops or a Z probe
+inline bool DriveMovement::CheckingEndstops() const noexcept
+{
+	return segmentFlags.checkEndstops;
 }
 
 inline int32_t DriveMovement::GetAndClearMaxStepsLate() noexcept
