@@ -13,6 +13,8 @@ namespace TaskPriority
 {
 	constexpr unsigned int IdlePriority = 0;
 	constexpr unsigned int SpinPriority = 1;						// priority for tasks that rarely block
+	constexpr unsigned int NetworkReceivePriority = SpinPriority + 1;	// temporary priority of the network task while it receives data over WiFi, otherwise it runs at SpinPriority
+	constexpr unsigned int NetworkExitPriority = NetworkReceivePriority + 1;	// minimum priority of a task that shuts down the network, must be higher than any priority of the network task
 #if HAS_SBC_INTERFACE
 	constexpr unsigned int SbcPriority = 2;							// priority for SBC task
 #endif

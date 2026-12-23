@@ -15,6 +15,7 @@
 #include <Version.h>
 #include <Movement/StepTimer.h>
 #include <Platform/TaskPriorities.h>
+#include <Storage/MassStorage.h>
 
 #if HAS_NETWORKING
 #include "NetworkClient.h"
@@ -522,6 +523,13 @@ void Network::Activate() noexcept
 void Network::Exit() noexcept
 {
 #if HAS_NETWORKING
+	// The network task may have raised its own priority, and it never blocks again if a responder is still sending when its interface goes away.
+	// Outrank it, otherwise the main task might never get to run again
+	if (TaskBase::GetCurrentTaskPriority() < TaskPriority::NetworkExitPriority)
+	{
+		TaskBase::SetCurrentTaskPriority(TaskPriority::NetworkExitPriority);
+	}
+
 	for (NetworkInterface *_ecv_from _ecv_null iface : interfaces)
 	{
 		if (iface != nullptr)
@@ -546,6 +554,10 @@ void Network::Exit() noexcept
 	if (TaskBase::GetCallerTaskHandle() != &networkTask)
 	{
 		// Terminate the network task. Not trivial because currently, the caller may be the network task.
+#if HAS_MASS_STORAGE
+		// A task killed in the middle of an SD card access never releases the volume mutex, and the IAP still has to be read from the card
+		MutexLocker lock(MassStorage::GetVolumeMutex(0));
+#endif
 		networkTask.TerminateAndUnlink();
 	}
 #endif // HAS_NETWORKING
