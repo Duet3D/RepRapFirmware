@@ -173,6 +173,11 @@ uint16_t Tool::numToolsToReport = 0;
 			return nullptr;
 		}
 	}
+	if (filamentDrive >= (int)numExtruders)
+	{
+		reply.copy("bad drive number");
+		return nullptr;
+	}
 	for (size_t i = 0; i < hCount; ++i)
 	{
 		if (h[i] < 0 || h[i] >= (int)MaxHeaters)
@@ -199,7 +204,7 @@ uint16_t Tool::numToolsToReport = 0;
 
 	Tool * const t = new Tool;
 
-	if (filamentDrive >= 0 && filamentDrive < (int)MaxExtruders)
+	if (filamentDrive >= 0)
 	{
 		// Use exactly only one Filament instance per extruder drive
 		Filament *_ecv_null const filament = Filament::GetFilamentByExtruder(filamentDrive);
