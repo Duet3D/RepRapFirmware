@@ -916,7 +916,7 @@ void GCodes::CheckTriggers() noexcept
 			triggersPending.ClearBit(lowestTriggerPending);								// clear the trigger
 			DoEmergencyStop();
 		}
-		else if (!IsTriggerBusy() && TriggerGCode()->GetState() == GCodeState::normal)	// if we are not already executing a trigger or config.g
+		else if (!IsTriggerBusy() && TriggerGCode()->IsCompletelyIdle())				// if we are not already executing a trigger or config.g
 		{
 			if (lowestTriggerPending == 1)
 			{
@@ -926,6 +926,9 @@ void GCodes::CheckTriggers() noexcept
 				}
 				else if (DoAsynchronousPause(*TriggerGCode(), PrintPausedReason::trigger, GCodeState::pausing1))
 				{
+#if HAS_SBC_INTERFACE
+					TriggerGCode()->LatestMachineState().lastCodeFromSbc = false;		// no code requested this pause, so the SBC does not expect a code reply
+#endif
 					reprap.SendSimpleAlert(GenericMessage, "Print paused by external trigger", "Printing paused");
 					triggersPending.ClearBit(lowestTriggerPending);						// clear the trigger
 				}
@@ -4455,6 +4458,10 @@ void GCodes::HandleReplyPreserveResult(GCodeBuffer& gb, GCodeResult rslt, const 
 	{
 		if (gb.IsReplyVoid())
 		{
+			if (rslt == GCodeResult::error && reply[0] != 0)
+			{
+				platform.MessageF(ErrorMessage, "%s\n", reply);
+			}
 			if (rslt != GCodeResult::notFinished)
 			{
 				gb.SetReplyVoid(false);

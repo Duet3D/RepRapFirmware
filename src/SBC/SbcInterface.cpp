@@ -1285,6 +1285,11 @@ void SbcInterface::ExchangeData() noexcept
 							HandleGCodeReply(gb->GetResponseMessageType(), dummy);
 						}
 					}
+					if (gb->IsAbortAllRequested())
+					{
+						// The SBC drops all codes of this channel, so it does not expect a reply to the one that is still being executed
+						gb->SetReplyVoid(gb->LatestMachineState().lastCodeFromSbc && !gb->IsCompletelyIdle());
+					}
 					gb->FileAbortSent();
 					gb->Invalidate();
 				}
