@@ -519,12 +519,16 @@ private:
 	void CheckAbortedProbing(MovementSystemNumber msNumber) noexcept;						// Disarm the probe of an aborted probing command once its probing move has stopped
 	bool DoSynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print due to a command in the file itself
 	bool DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCodeState newState) noexcept;	// Pause the print returning true if successful, false if we can't yet
+	bool AbandonFileMacros(GCodeBuffer& gb) noexcept;										// Pop the file macros of a job file stream that is being paused, returning true if there were any
 	void CheckForDeferredPause(GCodeBuffer& gb) noexcept;									// Check if a pause is pending, action it if so
 	bool YieldToWaitingPause(GCodeBuffer& gb) noexcept;										// At the end of the job file, let M25 from another channel have the movement locks if it is waiting for them
 	void ProcessEvent(GCodeBuffer& gb) noexcept;											// Start processing a new event
 
 #if HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS
 	bool DoEmergencyPause() noexcept;														// Do an emergency pause following loss of power or a motor stall
+# if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+	void RewindAfterEmergencyPause() noexcept;												// Set the job files back to where an emergency pause interrupted them
+# endif
 #endif
 
 	// Bed probing
@@ -810,6 +814,9 @@ private:
 #if SUPPORT_ASYNC_MOVES
 	CollisionAvoider collisionChecker;			// currently we support just one collision avoider
 	MovementSystemNumber pausedMovementSystemNumber;
+#endif
+#if (HAS_MASS_STORAGE || HAS_SBC_INTERFACE) && (HAS_VOLTAGE_MONITOR || HAS_SMART_DRIVERS)
+	FilePosition emergencyRestartPositions[NumMovementSystems];	// where each job file stream has to carry on after an emergency pause
 #endif
 #if SUPPORT_KEEPOUT_ZONES
 	KeepoutZone keepoutZone;					// currently we support just one keepout zone

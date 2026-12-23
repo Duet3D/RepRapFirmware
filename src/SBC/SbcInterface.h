@@ -186,6 +186,7 @@ inline void SbcInterface::SetPauseReason(FilePosition position, FilePosition pos
 
 inline void SbcInterface::SetEmergencyPauseReason(FilePosition position, FilePosition position2, PrintPausedReason reason) noexcept
 {
+	TaskCriticalSectionLocker locker;
 	pauseFilePosition = position;
 	pauseFilePosition2 = position2;
 	pauseReason = reason;

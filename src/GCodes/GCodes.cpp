@@ -1243,6 +1243,9 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 		pausePositions[i] = noFilePosition;
 	}
 #endif
+#if SUPPORT_ASYNC_MOVES
+	FilePosition earliestFilePosition = noFilePosition;
+#endif
 
 	for (MovementState& ms : moveStates)
 	{
@@ -1305,21 +1308,36 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 			// because we might try to pause when a waiting move has just been added but before the gcode buffer has been re-initialised ready for the next command
 			ms.GetPauseRestorePoint().filePos = fgb.GetPrintingFilePosition(true);
 			ms.GetPauseRestorePoint().gCommandNumber = ms.raw.gCommandNumber;
-			// Clean up the frames that the loop below pops, which include those under a local push such as a manual probing dialog.
-			// The job file's own frames keep their commands across the pause
-			for (GCodeMachineState *mc = &fgb.LatestMachineState(); mc != nullptr && mc->doingFileMacro; mc = mc->GetPrevious())
+			ms.pausedInMacro = AbandonFileMacros(fgb);														// must call this after GetFilePosition because this changes IsDoingFileMacro
+#if SUPPORT_ASYNC_MOVES
+			if (ms.pausedInMacro)
 			{
-				AbortMachineState(*mc, fgb.GetActiveQueueNumber());
+				fgb.OriginalMachineState().firstCommandAfterRestart = true;
 			}
-			while (fgb.LatestMachineState().doingFileMacro)													// must call this after GetFilePosition because this changes IsDoingFileMacro
-			{
-				ms.pausedInMacro = true;
-				fgb.PopState(false);
-			}
+#endif
 #if SUPPORT_LASER || SUPPORT_IOBITS
 			ms.GetPauseRestorePoint().laserPwmOrIoBits = ms.raw.laserPwmOrIoBits;
 #endif
 		}
+
+#if SUPPORT_ASYNC_MOVES
+		// A job file stream that has not been forked feeds all motion systems, so it carries on at the earliest of their positions.
+		// The stream may have read past a M596 since it queued the moves we have discarded, so it must command their motion system when it reads them again.
+		// Resuming restores the feed rate only for a stream that is still executing a command, so do that here too
+		const bool isEarliest = !fgb.ExecutingAll() || ms.GetPauseRestorePoint().filePos < earliestFilePosition;
+		if (isEarliest && (movesSkipped || waitingMoveSkipped) && ms.GetPauseRestorePoint().filePos != noFilePosition && !fgb.IsDoingFileMacro())
+		{
+			fgb.LatestMachineState().feedRate = ms.GetPauseRestorePoint().originalFeedRate;
+			fgb.SetActiveQueueNumber(ms.GetNumber());
+		}
+		if (isEarliest)
+		{
+			earliestFilePosition = ms.GetPauseRestorePoint().filePos;
+		}
+		const FilePosition restartPosition = earliestFilePosition;
+#else
+		const FilePosition restartPosition = ms.GetPauseRestorePoint().filePos;
+#endif
 
 		// The user position may no longer match where the machine actually stops if a queued or read-ahead move was discarded above,
 		// so make sure it is re-read from the motors at the next standstill before the pause macro can run
@@ -1334,7 +1352,7 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_SBC_INTERFACE
 		if (reprap.UsingSbcInterface())
 		{
-			fgb.RestartFrom(ms.GetPauseRestorePoint().filePos);					// clear the next move
+			fgb.RestartFrom(restartPosition);									// clear the next move
 			UnlockAll(fgb);														// release any locks it had
 		}
 		else
@@ -1343,14 +1361,17 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 #if HAS_MASS_STORAGE
 			// If we skipped any moves, reset the file pointer to the start of the first move we need to replay
 			// The following could be delayed until we resume the print
-			if (ms.GetPauseRestorePoint().filePos != noFilePosition)
+			if (restartPosition != noFilePosition)
 			{
 				FileData& fdata = fgb.LatestMachineState().fileState;
 				if (fdata.IsLive())
 				{
-					fgb.RestartFrom(ms.GetPauseRestorePoint().filePos);			// TODO we ought to restore the line number too, but currently we don't save it
-					// restore the modal G0/G1/G2/G3 context in case the file uses implied command letters
-					fgb.SetModalGCommand(ms.GetPauseRestorePoint().gCommandNumber);
+					fgb.RestartFrom(restartPosition);							// TODO we ought to restore the line number too, but currently we don't save it
+					if (fgb.GetActiveQueueNumber() == ms.GetNumber())
+					{
+						// restore the modal G0/G1/G2/G3 context in case the file uses implied command letters
+						fgb.SetModalGCommand(ms.GetPauseRestorePoint().gCommandNumber);
+					}
 					UnlockAll(fgb);												// release any locks it had
 				}
 			}
@@ -1427,6 +1448,24 @@ bool GCodes::DoAsynchronousPause(GCodeBuffer& gb, PrintPausedReason reason, GCod
 	reprap.StateUpdated();																// tell DWC/DSF that we have changed the state and a restore point (copy in 'state')
 	reprap.MotionSystemUpdated();														// tell DWC/DSF that a restore point (copy in 'move.motionSystems')
 	return true;
+}
+
+// Pop the file macros that a job file stream is executing because it is being paused, returning true if there were any
+bool GCodes::AbandonFileMacros(GCodeBuffer& gb) noexcept
+{
+	// Clean up the frames that the loop below pops, which include those under a local push such as a manual probing dialog.
+	// The job file's own frames keep their commands across the pause
+	for (GCodeMachineState *mc = &gb.LatestMachineState(); mc != nullptr && mc->doingFileMacro; mc = mc->GetPrevious())
+	{
+		AbortMachineState(*mc, gb.GetActiveQueueNumber());
+	}
+
+	const bool wasInMacro = gb.LatestMachineState().doingFileMacro;
+	while (gb.LatestMachineState().doingFileMacro)
+	{
+		gb.PopState(false);
+	}
+	return wasInMacro;
 }
 
 // Check if a pause is pending, action it if so
@@ -1549,12 +1588,8 @@ bool GCodes::DoEmergencyPause() noexcept
 	// Save the resume info, stop movement immediately and run the low voltage pause script to lift the nozzle etc.
 	GrabMovement(*AutoPauseGCode());
 
-#if HAS_SBC_INTERFACE
-	FilePosition pausePositions[NumMovementSystems];
-#endif
-#if HAS_MASS_STORAGE
-	FilePosition restartPositions[NumMovementSystems];
-	for (FilePosition& pos : restartPositions)
+#if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+	for (FilePosition& pos : emergencyRestartPositions)
 	{
 		pos = noFilePosition;
 	}
@@ -1610,13 +1645,10 @@ bool GCodes::DoEmergencyPause() noexcept
 		// The aborted move may have been stopped partway through, so make sure the position is re-read from the motors at the next standstill
 		ms.positionMayBeInaccurate = true;
 
-#if HAS_SBC_INTERFACE
-		pausePositions[ms.GetNumber()] = ms.GetPauseRestorePoint().filePos;				// take it before noFilePosition is replaced below
-#endif
 		GCodeBuffer& fileGb = *GetFileGCode(ms.GetNumber());
-#if HAS_MASS_STORAGE
+#if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 		// A stream that has not been forked serves all motion systems, so it carries on at the earliest of their positions
-		FilePosition& restartPosition = restartPositions[(&fileGb == FileGCode()) ? 0 : ms.GetNumber()];
+		FilePosition& restartPosition = emergencyRestartPositions[(&fileGb == FileGCode()) ? 0 : ms.GetNumber()];
 		restartPosition = min<FilePosition>(restartPosition, ms.GetPauseRestorePoint().filePos);
 #endif
 #if SUPPORT_ASYNC_MOVES
@@ -1647,26 +1679,6 @@ bool GCodes::DoEmergencyPause() noexcept
 		ms.GetPauseRestorePoint().fanSpeed = ms.virtualFanSpeed;
 	}
 
-#if HAS_MASS_STORAGE
-# if HAS_SBC_INTERFACE
-	if (!reprap.UsingSbcInterface())
-# endif
-	{
-		// Set each job file stream back to the first command that was not completed, so that M24 resumes the print like resurrect.g does.
-		// This is not done in the loop above because seeking in the file needs the scheduler
-		for (size_t i = 0; i < NumMovementSystems; i++)
-		{
-			GCodeBuffer& fgb = *GetFileGCode(i);
-			if (restartPositions[i] != noFilePosition && fgb.LatestMachineState().fileState.IsLive())
-			{
-				fgb.RestartFrom(restartPositions[i]);
-				fgb.SetModalGCommand(moveStates[i].GetPauseRestorePoint().gCommandNumber);
-				UnlockAll(fgb);
-			}
-		}
-	}
-#endif
-
 #if HAS_SBC_INTERFACE
 	if (reprap.UsingSbcInterface())
 	{
@@ -1675,7 +1687,17 @@ bool GCodes::DoEmergencyPause() noexcept
 # else
 		const PrintPausedReason reason = PrintPausedReason::stall;		// a board without a voltage monitor gets here for a stall only
 # endif
-		reprap.GetSbcInterface().SetEmergencyPauseReason(pausePositions[0], (NumMovementSystems > 1) ? pausePositions[1] : noFilePosition, reason);
+		RewindAfterEmergencyPause();
+		{
+			// The SBC sends everything from the pause positions again, so drop the job codes that have been received but not executed yet.
+			// The SBC task keeps the file channels invalidated only while the pause is being reported, so it must see both at once
+			TaskCriticalSectionLocker lock;
+			FileGCode()->Invalidate();
+# if SUPPORT_ASYNC_MOVES
+			File2GCode()->Invalidate();
+# endif
+			reprap.GetSbcInterface().SetEmergencyPauseReason(emergencyRestartPositions[0], (NumMovementSystems > 1) ? emergencyRestartPositions[1] : noFilePosition, reason);
+		}
 		reprap.GetSbcInterface().EventOccurred(true);
 	}
 #endif
@@ -1684,6 +1706,46 @@ bool GCodes::DoEmergencyPause() noexcept
 
 	return true;
 }
+
+# if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
+
+// Set each job file stream back to the first command that an emergency pause did not complete, so that M24 resumes the print like resurrect.g does.
+// Seeking backwards in a large file takes time, so in standalone mode this must wait until the resume info has been saved.
+// In standalone mode a stream that is executing a macro has the macro file open instead of the job file, so it has to carry on from where it is.
+void GCodes::RewindAfterEmergencyPause() noexcept
+{
+	for (size_t i = 0; i < NumMovementSystems; i++)
+	{
+		GCodeBuffer& fgb = *GetFileGCode(i);
+		MutexLocker fileLock(fgb.mutex);
+
+#  if HAS_SBC_INTERFACE
+		if (reprap.UsingSbcInterface())
+		{
+			(void)AbandonFileMacros(fgb);									// the SBC closes the macros of the job when it is told about the pause
+		}
+#  endif
+		if (emergencyRestartPositions[i] != noFilePosition && !fgb.IsDoingFileMacro() && fgb.IsDoingFile())
+		{
+#  if SUPPORT_ASYNC_MOVES
+			const MovementSystemNumber msNumber = (fgb.ExecutingAll() && moveStates[0].GetPauseRestorePoint().filePos != emergencyRestartPositions[i]) ? 1 : i;
+			if (fgb.ExecutingAll() && moveStates[0].GetPauseRestorePoint().filePos != moveStates[1].GetPauseRestorePoint().filePos)
+			{
+				fgb.SetActiveQueueNumber(msNumber);
+			}
+#  else
+			const MovementSystemNumber msNumber = 0;
+#  endif
+			const RestorePoint& rp = moveStates[msNumber].GetPauseRestorePoint();
+			fgb.LatestMachineState().feedRate = rp.originalFeedRate;		// resuming restores this only for a stream that is still executing a command
+			fgb.RestartFrom(emergencyRestartPositions[i]);
+			fgb.SetModalGCommand(rp.gCommandNumber);
+			UnlockAll(fgb);
+		}
+	}
+}
+
+# endif
 
 #endif
 
@@ -4224,6 +4286,7 @@ void GCodes::StartPrinting(bool fromStart) noexcept
 #if SUPPORT_ASYNC_MOVES
 		FileGCode()->ExecuteAll();											// execute commands for all movement systems initially
 		FileGCode()->SetActiveQueueNumber(0);								// a job that was cancelled may have left another motion system selected
+		FileGCode()->LatestMachineState().firstCommandAfterRestart = false;	// it may also have been paused in a macro
 		reprap.InputsUpdated();
 #endif
 	}

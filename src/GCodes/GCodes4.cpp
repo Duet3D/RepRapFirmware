@@ -1923,6 +1923,14 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 # if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 			SaveResumeInfo(true);											// create the resume file so that we can resume after power down
 # endif
+# if HAS_MASS_STORAGE
+#  if HAS_SBC_INTERFACE
+			if (!reprap.UsingSbcInterface())
+#  endif
+			{
+				RewindAfterEmergencyPause();
+			}
+# endif
 			platform.Message(LoggedGenericMessage, "Print auto-paused due to low voltage\n");
 			gb.SetState(GCodeState::normal);
 		}
