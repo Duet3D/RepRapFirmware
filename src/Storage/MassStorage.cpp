@@ -1317,6 +1317,16 @@ bool MassStorage::CheckDriveMounted(const char *_ecv_array path) noexcept
 	return card < GetNumVolumes() && info[card].isMounted;
 }
 
+// Return the mutex that FatFs holds while it accesses the volume
+Mutex& MassStorage::GetVolumeMutex(size_t vol) noexcept
+{
+#if FF_LRU
+	return sharedVolMutex;
+#else
+	return info[vol].volMutex;
+#endif
+}
+
 // Return true if any files are open on the file system
 bool MassStorage::AnyFileOpen(const FATFS *fs) noexcept
 {
