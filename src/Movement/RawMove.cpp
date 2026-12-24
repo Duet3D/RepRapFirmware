@@ -35,7 +35,7 @@ constexpr ObjectModelArrayTableEntry MovementState::objectModelArrayTable[] =
 	{
 		nullptr,					// no lock needed
 		OBJECT_MODEL_ARRAY_COUNT_NOSELF(reprap.GetGCodes().GetTotalAxes()),
-		OBJECT_MODEL_ARRAY_VALUE(self->GetCurrentUserCoordinate(context.GetLastIndex()), 3)
+		OBJECT_MODEL_ARRAY_VALUE(self->GetReportedUserCoordinate(context.GetLastIndex()), 3)
 	},
 
 	// 1. Restore points
@@ -685,11 +685,17 @@ void MovementState::AdjustMotorPositions(const float adjustment[], size_t numMot
 	move.SetMotorPositions(drivesToAdjust, lastKnownEndpoints, false);
 }
 
-// Get the current user coordinate for an axis. Called from the OM array table.
-float MovementState::GetCurrentUserCoordinate(size_t axis) const noexcept
+// Get the reported user coordinate for an axis.
+// Called from the object model tables, by M114 and for direct display position reports.
+float MovementState::GetReportedUserCoordinate(size_t axis) const noexcept
 {
 	const GCodes& gcodes = reprap.GetGCodes();
-	return (axis < gcodes.GetTotalAxes()) ? currentUserPosition[axis] - gcodes.GetWorkplaceOffset(axis, currentCoordinateSystem) : 0.0;
+	if (likely(axis < gcodes.GetTotalAxes()))
+	{
+		const float pos = currentUserPosition[axis] - gcodes.GetWorkplaceOffset(axis, currentCoordinateSystem);
+		return (reprap.GetMove().IsAxisWrapping(axis)) ? pos % 360.0 : pos;
+	}
+	return 0.0;
 }
 
 /*static*/ void MovementState::SaveEndpointsBeforeSimulating() noexcept

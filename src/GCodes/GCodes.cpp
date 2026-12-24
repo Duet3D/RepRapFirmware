@@ -2401,6 +2401,16 @@ bool GCodes::IsUsingMeshCompensation(const MovementState& ms, ParameterLettersBi
 	return false;
 }
 
+// Calculate the new position of a wrapped rotary axis in absolute mode
+static float CalcWrappedAxisPosition(size_t axis, float startPos, float moveArg, const Move& move) noexcept
+pre(move.IsAxisWrapped[axis])
+{
+	const float diff = moveArg - (startPos % 360.0);
+	// If diff is exactly zero and we are using signed path then this is nasty, because due to floating point rounding error we can't tell the difference between no movement and an almost complete rotation.
+	const bool backwards = (move.IsAxisSignedPath(axis)) ? diff != 0.0 && std::signbit(moveArg) : diff > 180.0;
+	return (backwards) ? startPos + (diff - 360.0) : startPos + diff;
+}
+
 // Execute a straight move. We have already acquired the movement lock and waited for the previous move to be taken.
 // Return false if we can't execute it yet, throw an exception if we can't execute it at all, and return true if we have queued it or it contains no movement.
 bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeException)
@@ -2442,8 +2452,6 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 			}
 		}
 	}
-
-	Move& move = reprap.GetMove();
 
 #if SUPPORT_ASYNC_MOVES
 	// We need to check for moving unowned axes right at the start in case we need to fetch axis positions before processing the command
@@ -2539,6 +2547,8 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 # endif
 #endif
 
+	Move& move = reprap.GetMove();
+
 	if (ms.raw.moveType != 0)
 	{
 		// This may be a raw motor move, in which case we need the current raw motor positions in moveBuffer.coords.
@@ -2598,6 +2608,7 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 				ms.raw.linearAxesMentioned = true;
 				moveArg = gb.GetDistance();
 			}
+
 			if (ms.raw.moveType != 0)
 			{
 				// Special moves update the move buffer directly, bypassing the user coordinates
@@ -2607,7 +2618,14 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 				}
 				else
 				{
-					ms.raw.coords[axis] = moveArg;
+					if (move.IsAxisWrapping(axis))
+					{
+						qq;
+					}
+					else
+					{
+						ms.raw.coords[axis] = moveArg;
+					}
 				}
 			}
 			else if (rp != nullptr)
@@ -2623,15 +2641,32 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 			}
 			else if (gb.LatestMachineState().g53Active)
 			{
-				ms.currentUserPosition[axis] = moveArg + ms.GetCurrentToolOffset(axis)/axisScaleFactors[axis];	// g53 ignores tool offsets as well as workplace coordinates
+				// G53 ignores tool offsets, scale factors and workplace coordinate offsets
+				const float pos = (move.IsAxisWrapping(axis))
+									? qq
+										: (moveArg + ms.GetCurrentToolOffset(axis))/axisScaleFactors[axis];
+				ms.currentUserPosition[axis] = pos;
 			}
 			else if (gb.LatestMachineState().runningSystemMacro)
 			{
-				ms.currentUserPosition[axis] = moveArg;									// don't apply workplace offsets to commands in system macros
+				// When running system macros we ignore workplace coordinate offsets
+				const float pos = (move.IsAxisWrapping(axis))
+									? CalcWrappedAxisPosition(axis, ms.currentUserPosition[axis], moveArg, move)
+										: moveArg;
+				ms.currentUserPosition[axis] = pos;
 			}
 			else
 			{
-				ms.currentUserPosition[axis] = moveArg + GetWorkplaceOffset(gb, axis);
+				const float pos = (move.IsAxisWrapping(axis))
+									? CalcWrappedAxisPosition(axis, ms.currentUserPosition[axis] - GetWorkplaceOffset(gb, axis), moveArg, move)
+										: moveArg;
+				ms.currentUserPosition[axis] = pos + GetWorkplaceOffset(gb, axis);
+			}
+
+			if (move.IsAxisWrapping(axis))
+			{
+				// Check whether we need to wrap the axis
+				qq;
 			}
 		}
 	}
@@ -4016,7 +4051,7 @@ void GCodes::HandleM114(GCodeBuffer& gb, const StringRef& s) const noexcept
 	for (size_t axis = 0; axis < numVisibleAxes; ++axis)
 	{
 		// Don't put a space after the colon in the response, it confuses Pronterface
-		s.catf("%c:%.3f ", axisLetters[axis], (double)HideNan(ms.GetCurrentUserCoordinate(axis)));
+		s.catf("%c:%.3f ", axisLetters[axis], (double)HideNan(ms.GetReportedUserCoordinate(axis)));
 	}
 
 	// Now the virtual extruder position, for Octoprint

@@ -14,7 +14,7 @@
 // Details of a move that are copied from GCodes to Move
 struct RawMove
 {
-	float coords[MaxAxesPlusExtruders];								// new positions for the axes, amount of movement for the extruders
+	float coords[MaxAxesPlusExtruders];								// new machine coordinates for the axes, amount of movement for the extruders
 	float initialUserC0, initialUserC1;								// if this is a segment of an arc move, the user XYZ coordinates at the start
 	float feedRate;													// feed rate of this move in units per step clock
 	float moveStartVirtualExtruderPosition;							// the virtual extruder position at the start of this move, for normal moves
@@ -118,7 +118,7 @@ public:
 	void ChangeSingleEndpointAfterHoming(size_t drive, int32_t ep) noexcept;
 	void AdjustMotorPositions(const float adjustment[], size_t numMotors) noexcept;			// adjust the endpoints following delta calibration
 	float LiveMachineCoordinate(unsigned int axisOrExtruder) const noexcept;				// Get a single coordinate for reporting e.g.in the OM
-	float GetCurrentUserCoordinate(size_t axis) const noexcept;
+	float GetReportedUserCoordinate(size_t axis) const noexcept;
 	void RefreshMachineCoordinates(bool forced = false) noexcept;							// Re-fetch the machine coordinates from the motors, rate-limited unless forced
 	void UpdateOwnedDriveEndpointsFromMotors() noexcept;									// fetch lastKnownEndpoints from the motors for our owned drives and update the endpoints in our DDA ring
 	void UpdateOwnedDriveLastEndpoints(const int32_t endPoints[MaxAxes]) noexcept;			// update lastKnownEndpoints for our owned drives
@@ -173,10 +173,10 @@ public:
 	uint32_t whenMachineCoordinatesFetched;							// when we last fetched them, used to rate-limit the kinematics transform
 	float latestVirtualExtruderPosition;							// the virtual extruder position of this movement system after completing pending moves
 	float virtualFanSpeed;											// the last speed given in a M106 command with no fan number
-	float initialCoords[MaxAxes];									// the initial positions of the axes
+	float initialCoords[MaxAxes];									// the initial machine coordinates of the axes
 	float previousX, previousY;										// the initial X and Y coordinates in user space of the previous move
 	float previousXYDistance;										// the XY length of that previous move
-	unsigned int currentCoordinateSystem;							// this is zero-based, where as the P parameter in the G10 command is 1-based
+	unsigned int currentCoordinateSystem;							// this is zero-based, whereas the P parameter in the G10 command is 1-based
 	unsigned int segmentsLeft;										// the number of segments left to do in the current move, or 0 if no move available
 	unsigned int totalSegments;										// the total number of segments left in the complete move
 	unsigned int arcAxis0, arcAxis1;								// the axis numbers of the arc before we apply axis mapping
@@ -187,11 +187,11 @@ public:
 	float arcAngleIncrement;										// the amount by which we increment the arc angle in each segment
 	float angleIncrementSine, angleIncrementCosine;					// the sine and cosine of the increment
 	float speedFactor;												// speed factor as a fraction (normally 1.0)
-	unsigned int segmentsTillNextFullCalc;							// how may more segments we can do before we need to do the full calculation instead of the quicker one
+	unsigned int segmentsTillNextFullCalc;							// how many more segments we can do before we need to do the full calculation instead of the quicker one
 
 #if SUPPORT_COORDINATE_ROTATION
 	float g68Angle;													// the G68 rotation angle in radians
-	float g68Centre[2];												// the XY coordinates of the centre to rotate about
+	float g68Centre[2];												// the XY user coordinates of the centre to rotate about
 #endif
 
 	GCodeQueue *codeQueue;											// stores certain codes for deferred execution
