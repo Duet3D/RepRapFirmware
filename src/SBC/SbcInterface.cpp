@@ -862,6 +862,9 @@ void SbcInterface::ExchangeData() noexcept
 					break;
 				}
 
+				// The main task must not go on with these codes if this request has to be sent again
+				InvalidateBufferedCodes(channel);
+
 				if (gb->IsWaitingForMacro())
 				{
 					// A request that has not gone out yet is void as well, as in GCodeBuffer::Reset. Clear it before the main task
@@ -873,6 +876,14 @@ void SbcInterface::ExchangeData() noexcept
 				MutexLocker locker(gb->mutex, SbcYieldTimeout);
 				if (locker.IsAcquired())
 				{
+					// The SBC cancels its remaining codes after the next transfer, so every queued reply must be part of that
+					WriteQueuedCodeReplies();
+					if (!gcodeReply.IsEmpty())
+					{
+						packetAcknowledged = false;
+						break;
+					}
+
 					// Note that we do not call StopPrint here or set any other variables; DSF already does that
 					const bool pauseCommitted = reprap.GetGCodes().PauseSequenceAborted(*gb);	// don't get stuck in "pausing" if this abort tears down the pause sequence
 					reprap.GetGCodes().AbortStateMachine(*gb);
@@ -885,7 +896,6 @@ void SbcInterface::ExchangeData() noexcept
 					gb->MacroFileClosedSent();	// DSF has dropped all its macro files, so a closal that has not gone out yet is void as well, as in GCodeBuffer::Reset
 					gb->SetFailedMacroPending(false);
 					gb->SetReplyVoid(gb->LatestMachineState().lastCodeFromSbc && !gb->IsCompletelyIdle());
-					InvalidateBufferedCodes(channel);
 				}
 				else
 				{
@@ -1505,13 +1515,10 @@ void SbcInterface::ExchangeData() noexcept
 				// Handle file abort requests
 				if (gb->IsAbortRequested())
 				{
-					// The SBC attributes a single file abort to the first code it has buffered for this channel, so every queued
-					// reply must go out before it. Aborting all files is an error path, so that request is never held back
-					if (!gb->IsAbortAllRequested())
-					{
-						WriteQueuedCodeReplies();
-					}
-					if ((gb->IsAbortAllRequested() || gcodeReply.IsEmpty()) && transfer.WriteAbortFileRequest(channel, gb->IsAbortAllRequested()))
+					// The SBC attributes a single file abort to the first code it has buffered for this channel and cancels all of them when
+					// all files are aborted, so every queued reply must go out before it
+					WriteQueuedCodeReplies();
+					if (gcodeReply.IsEmpty() && transfer.WriteAbortFileRequest(channel, gb->IsAbortAllRequested()))
 					{
 #ifdef TRACK_FILE_CODES
 						if (gb->IsFileChannel())
@@ -1535,6 +1542,11 @@ void SbcInterface::ExchangeData() noexcept
 								// Cannot send an empty code reply now, do it later
 								HandleGCodeReply(gb->GetResponseMessageType(), dummy);
 							}
+						}
+						if (gb->IsAbortAllRequested())
+						{
+							// The SBC drops all codes of this channel, so it does not expect a reply to the one that is still being executed
+							gb->SetReplyVoid(gb->LatestMachineState().lastCodeFromSbc && !gb->IsCompletelyIdle());
 						}
 						gb->FileAbortSent();
 						gb->Invalidate();
@@ -1601,10 +1613,14 @@ void SbcInterface::ExchangeData() noexcept
 		}
 	}
 
-	// Send pause notification on demand
-	if (reportPause && transfer.WritePrintPaused(pauseFilePosition, pauseFilePosition2, pauseReason))
+	// Send pause notification on demand. The SBC cancels all codes of the job when it receives it, so every queued reply must go out before it
+	if (reportPause)
 	{
-		reportPause = false;
+		WriteQueuedCodeReplies();
+		if (gcodeReply.IsEmpty() && transfer.WritePrintPaused(pauseFilePosition, pauseFilePosition2, pauseReason))
+		{
+			reportPause = false;
+		}
 	}
 }
 

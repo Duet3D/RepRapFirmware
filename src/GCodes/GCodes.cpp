@@ -601,8 +601,11 @@ bool GCodes::SpinGCodeBuffer(GCodeBuffer& gb) noexcept
 				if (gb.LatestMachineState().GetPrevious() == nullptr)
 				{
 #if HAS_SBC_INTERFACE
-					if (reprap.UsingSbcInterface())
+					if (reprap.UsingSbcInterface() && gb.IsDoingFile())
 					{
+						// The SBC cancels the code that opened the message box together with the job, so neither that code nor one that started a macro gets a reply
+						gb.SetReplyVoid(gb.LatestMachineState().lastCodeFromSbc && !gb.IsCompletelyIdle());
+						gb.LatestMachineState().macroStartedByCode = false;
 						gb.AbortFile(false);
 					}
 #endif
@@ -1045,7 +1048,7 @@ void GCodes::CheckTriggers() noexcept
 	if (triggersPending.IsNonEmpty())
 	{
 		const unsigned int lowestTriggerPending = triggersPending.LowestSetBit();
-		if (!IsTriggerBusy() && TriggerGCode()->GetState() == GCodeState::normal)		// if we are not already executing a trigger or config.g
+		if (!IsTriggerBusy() && TriggerGCode()->IsCompletelyIdle())						// if we are not already executing a trigger or config.g
 		{
 			if (triggers[lowestTriggerPending].GetAction(lowestTriggerPending) == TriggerAction::pause)
 			{
@@ -1055,6 +1058,9 @@ void GCodes::CheckTriggers() noexcept
 				}
 				else if (DoAsynchronousPause(*TriggerGCode(), PrintPausedReason::trigger, GCodeState::pausing1))
 				{
+#if HAS_SBC_INTERFACE
+					TriggerGCode()->LatestMachineState().lastCodeFromSbc = false;		// no code requested this pause, so the SBC does not expect a code reply
+#endif
 					reprap.SendSimpleAlert(GenericMessage, "Print paused by external trigger", "Printing paused");
 					triggersPending.ClearBit(lowestTriggerPending);						// clear the trigger
 				}
@@ -4787,6 +4793,10 @@ void GCodes::HandleReplyPreserveResult(GCodeBuffer& gb, GCodeResult rslt, const 
 	{
 		if (gb.IsReplyVoid())
 		{
+			if (rslt == GCodeResult::error && reply[0] != 0)
+			{
+				platform.MessageF(ErrorMessage, "%s\n", reply);
+			}
 			if (rslt != GCodeResult::notFinished)
 			{
 				gb.SetReplyVoid(false);
