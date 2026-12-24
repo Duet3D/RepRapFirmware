@@ -3458,8 +3458,8 @@ bool GCodes::DoArcMove(GCodeBuffer& gb, bool clockwise) THROWS(GCodeException)
 		RotateCoordinates(ms, ms.g68Angle, coords);
 		ToolOffsetTransform(ms, coords, ms.raw.coords, axesMentioned);				// set the final position
 		RotateCoordinates(ms, ms.g68Angle, userArcCentre);
-		finalTheta -= ms.g68Angle * DegreesToRadians;
-		ms.arcCurrentAngle -= ms.g68Angle * DegreesToRadians;
+		finalTheta += ms.g68Angle * DegreesToRadians;
+		ms.arcCurrentAngle += ms.g68Angle * DegreesToRadians;
 	}
 	else
 #endif
