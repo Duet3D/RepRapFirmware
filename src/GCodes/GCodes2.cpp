@@ -3388,6 +3388,23 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 				result = reprap.GetMove().ConfigureBacklashCompensation(gb, reply);
 				break;
 
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+			case 426: // Cyclic leadscrew compensation
+			{
+				bool changed = false;
+				result = reprap.GetMove().ConfigureCyclicCompensation(gb, reply, changed);
+				if (changed)
+				{
+					for (MovementState& ms : moveStates)
+					{
+						reprap.GetMove().GetCurrentUserPosition(ms.raw.coords, ms.GetNumber(), true, ms.currentTool);
+						UpdateUserPositionFromMachinePosition(gb, ms);
+					}
+				}
+				break;
+			}
+#endif
+
 			case 450: // Report printer mode
 				reply.printf("PrinterMode:%s", GetMachineModeString());
 				break;

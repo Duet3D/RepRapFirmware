@@ -251,6 +251,200 @@ GCodeResult Move::ConfigureBacklashCompensation(GCodeBuffer& gb, const StringRef
 	return GCodeResult::ok;
 }
 
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+
+// Process M426: configure or report two-harmonic cyclic leadscrew and coupler pitch-error compensation
+GCodeResult Move::ConfigureCyclicCompensation(GCodeBuffer& gb, const StringRef& reply, bool& changed) THROWS(GCodeException)
+{
+	changed = false;
+	const size_t totalAxes = reprap.GetGCodes().GetTotalAxes();
+	const char *_ecv_array const axisLetters = reprap.GetGCodes().GetAxisLetters();
+
+	AxesBitmap axesSeen;
+	for (size_t axis = 0; axis < totalAxes; ++axis)
+	{
+		if (gb.Seen(axisLetters[axis]))
+		{
+			axesSeen.SetBit(axis);
+		}
+	}
+
+	const bool hasParams = gb.SeenAny("LIQ");
+	if (axesSeen.IsEmpty())
+	{
+		if (hasParams)
+		{
+			reply.copy("No axis specified");
+			return GCodeResult::error;
+		}
+
+		if (cyclicAxes.IsEmpty())
+		{
+			reply.copy("Cyclic leadscrew compensation: none");
+		}
+		else
+		{
+			reply.copy("Cyclic leadscrew compensation");
+			char sep = ':';
+			cyclicAxes.Iterate([this, &reply, axisLetters, &sep](unsigned int axis, unsigned int) noexcept -> void
+								{
+									const AxisCyclicComp& cc = cyclicComp[axis];
+									reply.catf("%c %c L%.4f I%.5f:%.5f Q%.5f:%.5f",
+												sep, axisLetters[axis], (double)cc.lead,
+												(double)cc.i1, (double)cc.i2,
+												(double)cc.q1, (double)cc.q2);
+									sep = ',';
+								});
+		}
+		return GCodeResult::ok;
+	}
+
+	if (!hasParams)
+	{
+		// Report only the requested axis or axes
+		reply.copy("Cyclic leadscrew compensation");
+		char sep = ':';
+		axesSeen.Iterate([this, &reply, axisLetters, &sep](unsigned int axis, unsigned int) noexcept -> void
+							{
+								if (cyclicAxes.IsBitSet(axis))
+								{
+									const AxisCyclicComp& cc = cyclicComp[axis];
+									reply.catf("%c %c L%.4f I%.5f:%.5f Q%.5f:%.5f",
+												sep, axisLetters[axis], (double)cc.lead,
+												(double)cc.i1, (double)cc.i2,
+												(double)cc.q1, (double)cc.q2);
+								}
+								else
+								{
+									reply.catf("%c %c none", sep, axisLetters[axis]);
+								}
+								sep = ',';
+							});
+		return GCodeResult::ok;
+	}
+
+	// Modifying cyclic parameters changes coordinates consumed asynchronously by the Move task, so wait for standstill first
+	if (!reprap.GetGCodes().LockAllMovementSystemsAndWaitForStandstill(gb))
+	{
+		return GCodeResult::notFinished;
+	}
+
+	float reqLead = 0.0;
+	const bool seenL = gb.Seen('L');
+	if (seenL)
+	{
+		reqLead = gb.GetNonNegativeFValue();
+		if (reqLead > 0.0 && reqLead < MinimumCyclicLead)
+		{
+			reply.printf("Lead must be zero or at least %.2f", (double)MinimumCyclicLead);
+			return GCodeResult::error;
+		}
+	}
+
+	float iVals[2] = { 0.0, 0.0 };
+	size_t iCount = 2;
+	const bool seenI = gb.Seen('I');
+	if (seenI)
+	{
+		gb.GetFloatArray(iVals, iCount, false);
+	}
+
+	float qVals[2] = { 0.0, 0.0 };
+	size_t qCount = 2;
+	const bool seenQ = gb.Seen('Q');
+	if (seenQ)
+	{
+		gb.GetFloatArray(qVals, qCount, false);
+	}
+
+	// Validate every target axis before mutating state
+	GCodeResult validationResult = GCodeResult::ok;
+	axesSeen.Iterate([this, &reply, axisLetters, seenL, reqLead, seenI, &iVals, iCount, seenQ, &qVals, qCount, &validationResult](unsigned int axis, unsigned int) noexcept -> void
+						{
+							if (validationResult != GCodeResult::ok)
+							{
+								return;
+							}
+							const AxisCyclicComp& cur = cyclicComp[axis];
+							const float effLead = (seenL) ? reqLead : cur.lead;
+							const float effI1 = (seenI) ? iVals[0] : cur.i1;
+							const float effI2 = (seenI) ? ((iCount > 1) ? iVals[1] : 0.0) : cur.i2;
+							const float effQ1 = (seenQ) ? qVals[0] : cur.q1;
+							const float effQ2 = (seenQ) ? ((qCount > 1) ? qVals[1] : 0.0) : cur.q2;
+
+							if (seenL && reqLead == 0.0)
+							{
+								return;
+							}
+
+							if (effLead <= 0.0)
+							{
+								if (effI1 != 0.0 || effI2 != 0.0 || effQ1 != 0.0 || effQ2 != 0.0)
+								{
+									reply.printf("Missing L (lead) parameter for axis %c", axisLetters[axis]);
+									validationResult = GCodeResult::error;
+								}
+								return;
+							}
+
+							const float amp1 = fastSqrtf(fsquare(effI1) + fsquare(effQ1));
+							const float amp2 = fastSqrtf(fsquare(effI2) + fsquare(effQ2));
+							const float maxSlope = (TwoPi / effLead) * (amp1 + (2.0 * amp2));
+							if (maxSlope > MaxCyclicSlope)
+							{
+								reply.printf("Cyclic compensation amplitude too large for lead on axis %c", axisLetters[axis]);
+								validationResult = GCodeResult::error;
+							}
+						});
+
+	if (validationResult != GCodeResult::ok)
+	{
+		return validationResult;
+	}
+
+	axesSeen.Iterate([this, seenL, reqLead, seenI, &iVals, iCount, seenQ, &qVals, qCount](unsigned int axis, unsigned int) noexcept -> void
+						{
+							AxisCyclicComp& cc = cyclicComp[axis];
+							if (seenL && reqLead == 0.0)
+							{
+								cc.Clear();
+								cyclicAxes.ClearBit(axis);
+								return;
+							}
+
+							if (seenL)
+							{
+								cc.lead = reqLead;
+								cc.recipLead = 1.0 / reqLead;
+							}
+							if (seenI)
+							{
+								cc.i1 = iVals[0];
+								cc.i2 = (iCount > 1) ? iVals[1] : 0.0;
+							}
+							if (seenQ)
+							{
+								cc.q1 = qVals[0];
+								cc.q2 = (qCount > 1) ? qVals[1] : 0.0;
+							}
+
+							if (cc.lead > 0.0 && (cc.i1 != 0.0 || cc.i2 != 0.0 || cc.q1 != 0.0 || cc.q2 != 0.0))
+							{
+								cyclicAxes.SetBit(axis);
+							}
+							else
+							{
+								cyclicAxes.ClearBit(axis);
+							}
+						});
+
+	changed = true;
+	reprap.MoveUpdated();
+	return GCodeResult::ok;
+}
+
+#endif
+
 // Process M595
 GCodeResult Move::ConfigureMovementQueue(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeException)
 {

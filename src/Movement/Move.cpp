@@ -258,6 +258,9 @@ constexpr ObjectModelTableEntry Move::objectModelTable[] =
 	{ "babystep",			OBJECT_MODEL_FUNC_NOSELF(reprap.GetGCodes().GetTotalBabyStepOffset(context.GetLastIndex()), 3),					ObjectModelEntryFlags::none },
 	{ "backlash",			OBJECT_MODEL_FUNC(self->backlashMm[context.GetLastIndex()], 3),													ObjectModelEntryFlags::notPanelDue },
 	{ "current",			OBJECT_MODEL_FUNC((int32_t)(self->GetMotorCurrent(context.GetLastIndex(), 906))),								ObjectModelEntryFlags::notPanelDue },
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	{ "cyclic",				OBJECT_MODEL_FUNC_IF(self->cyclicAxes.IsBitSet(context.GetLastIndex()), self, 16 + SUPPORT_COORDINATE_ROTATION), ObjectModelEntryFlags::notPanelDue },
+#endif
 	{ "drivers",			OBJECT_MODEL_FUNC_ARRAY(3),																						ObjectModelEntryFlags::notPanelDue },
 	{ "homed",				OBJECT_MODEL_FUNC_NOSELF(reprap.GetGCodes().IsAxisHomed(context.GetLastIndex())),								ObjectModelEntryFlags::none },
 	{ "jerk",				OBJECT_MODEL_FUNC(InverseConvertSpeedToMmPerMin(self->GetMaxInstantDv(context.GetLastIndex())), 1),				ObjectModelEntryFlags::none },
@@ -341,11 +344,20 @@ constexpr ObjectModelTableEntry Move::objectModelTable[] =
 	{ "angle",				OBJECT_MODEL_FUNC_NOSELF(reprap.GetGCodes().GetPrimaryMovementState().g68Angle),							ObjectModelEntryFlags::none },
 	{ "centre",				OBJECT_MODEL_FUNC_ARRAY(6),																					ObjectModelEntryFlags::none },
 #endif
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	// 17. move.axes[].cyclic members
+	{ "i1",					OBJECT_MODEL_FUNC(self->cyclicComp[context.GetLastIndex()].i1, 5),											ObjectModelEntryFlags::none },
+	{ "i2",					OBJECT_MODEL_FUNC(self->cyclicComp[context.GetLastIndex()].i2, 5),											ObjectModelEntryFlags::none },
+	{ "lead",				OBJECT_MODEL_FUNC(self->cyclicComp[context.GetLastIndex()].lead, 4),										ObjectModelEntryFlags::none },
+	{ "q1",					OBJECT_MODEL_FUNC(self->cyclicComp[context.GetLastIndex()].q1, 5),											ObjectModelEntryFlags::none },
+	{ "q2",					OBJECT_MODEL_FUNC(self->cyclicComp[context.GetLastIndex()].q2, 5),											ObjectModelEntryFlags::none },
+#endif
 };
 
 constexpr uint8_t Move::objectModelTableDescriptor[] =
 {
-	16 + SUPPORT_COORDINATE_ROTATION,										// number of sections
+	16 + SUPPORT_COORDINATE_ROTATION + SUPPORT_CYCLIC_LEADSCREW_COMPENSATION,	// number of sections
 	19 + SUPPORT_COORDINATE_ROTATION + SUPPORT_KEEPOUT_ZONES + 2 * SUPPORT_3RD_ORDER,	// section 0
 	2,																		// section 1
 	8 + SUPPORT_LASER,														// section 2
@@ -356,10 +368,10 @@ constexpr uint8_t Move::objectModelTableDescriptor[] =
 	2,																		// section 7
 	4,																		// section 8
 #ifdef DUET_NG	// Duet WiFi/Ethernet doesn't have settable standstill current and doesn't support phase stepping
-	24,																		// section 9: move.axes[]
+	24 + SUPPORT_CYCLIC_LEADSCREW_COMPENSATION,								// section 9: move.axes[]
 	18,																		// section 10: move.extruders[]
 #else
-	25 + (SUPPORT_PHASE_STEPPING || SUPPORT_CAN_EXPANSION),					// section 9: move.axes[]
+	25 + (SUPPORT_PHASE_STEPPING || SUPPORT_CAN_EXPANSION) + SUPPORT_CYCLIC_LEADSCREW_COMPENSATION,	// section 9: move.axes[]
 	19 + (SUPPORT_PHASE_STEPPING || SUPPORT_CAN_EXPANSION),					// section 10: move.extruders[]
 #endif
 #if SUPPORT_NONLINEAR_EXTRUSION
@@ -373,6 +385,9 @@ constexpr uint8_t Move::objectModelTableDescriptor[] =
 	1 + HAS_SMART_DRIVERS,													// section 15: boards.drivers[].config
 #if SUPPORT_COORDINATE_ROTATION
 	2,																		// section 16: move.rotation
+#endif
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	5,																		// section 17: move.axes[].cyclic
 #endif
 };
 
@@ -430,9 +445,15 @@ void Move::Init() noexcept
 		backlashMm[axis] = 0.0;
 		backlashSteps[axis] = 0;
 		targetBacklashSteps[axis] = currentBacklashSteps[axis] = 0;
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+		cyclicComp[axis].Clear();
+#endif
 	}
 
 	backlashCorrectionDistanceFactor = DefaultBacklashCorrectionDistanceFactor;
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	cyclicAxes.Clear();
+#endif
 
 	// We use different defaults for the Z axis
 	maxFeedrates[Z_AXIS] = ConvertSpeedFromMmPerSec(DefaultZMaxFeedrate);
@@ -1465,6 +1486,35 @@ bool Move::WriteAxisLimits(FileStore *f, AxesBitmap axesProbed, const float limi
 	scratchString.cat('\n');
 	return f->Write(scratchString.c_str());
 }
+
+# if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+
+bool Move::WriteCyclicCompensationParameters(FileStore *f) const noexcept
+{
+	if (cyclicAxes.IsEmpty())
+	{
+		return true;
+	}
+
+	bool ok = f->Write("; Cyclic leadscrew compensation\n");
+	const char *_ecv_array const axisLetters = reprap.GetGCodes().GetAxisLetters();
+	cyclicAxes.Iterate([this, f, axisLetters, &ok](unsigned int axis, unsigned int) noexcept -> void
+						{
+							if (ok)
+							{
+								const AxisCyclicComp& cc = cyclicComp[axis];
+								String<StringLength100> line;
+								line.printf("M426 %c L%.4f I%.5f:%.5f Q%.5f:%.5f\n",
+											axisLetters[axis], (double)cc.lead,
+											(double)cc.i1, (double)cc.i2,
+											(double)cc.q1, (double)cc.q2);
+								ok = f->Write(line.c_str());
+							}
+						});
+	return ok;
+}
+
+# endif
 
 #endif
 

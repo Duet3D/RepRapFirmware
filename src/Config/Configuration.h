@@ -67,6 +67,11 @@ constexpr unsigned int MinVisibleAxes = 2;				// the minimum number of axes that
 
 constexpr unsigned int DefaultBacklashCorrectionDistanceFactor = 10;	// backlash correction is spread over (backlash amount * this) mm
 
+constexpr float MinimumCyclicLead = 0.1;								// minimum allowed leadscrew pitch for M426 (mm or deg)
+constexpr float MaxCyclicSlope = 0.25;									// max |d(error)/du| allowed by M426 so the transform stays monotonic and invertible
+constexpr unsigned int SegmentsPerCyclicPeriod = 20;					// target number of linear segments per leadscrew revolution when cyclic compensation is active
+constexpr float MaxCyclicSegmentsPerSec = 100.0;						// cap on segments/sec generated for cyclic leadscrew compensation
+
 // We allow a slightly higher tolerance than the standard NIST values because rounding error may make the apparent radius a little smaller than actual
 constexpr float MaxCncRadiusErrorMm = 0.0022;			// max difference between G2/G3 start and end distances from arc centre when in CNC mm mode, see NIST 3.5.3.2 (NIST standard is 0.002mm)
 constexpr float MaxCncRadiusErrorInches = 0.00022;		// max difference between G2/G3 start and end distances from arc centre when in CNC inches mode, see NIST 3.5.3.2 (NIST standard is 0.0002 inches)

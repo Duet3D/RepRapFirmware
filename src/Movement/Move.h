@@ -95,6 +95,25 @@ struct NonlinearExtrusion
 
 #endif
 
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+
+// Per-axis two-harmonic (1*theta and 2*theta) cyclic leadscrew and coupler pitch-error model:
+//   error(u) = i1*cos(theta) + q1*sin(theta) + i2*cos(2*theta) + q2*sin(2*theta), theta = 2*pi * frac(u / lead)
+struct AxisCyclicComp
+{
+	float lead;
+	float recipLead;
+	float i1;
+	float i2;
+	float q1;
+	float q2;
+
+	void Clear() noexcept { lead = recipLead = i1 = i2 = q1 = q2 = 0.0; }
+	float Eval(float machinePos) const noexcept;
+};
+
+#endif
+
 // This is the master movement class.  It controls all movement in the machine.
 class Move final INHERIT_OBJECT_MODEL
 {
@@ -194,6 +213,12 @@ public:
 		pre(drive < MaxAxes);
 	uint32_t GetBacklashCorrectionDistanceFactor() const noexcept { return backlashCorrectionDistanceFactor; }
 	int32_t GetCurrentBacklashSteps(size_t drive) const noexcept { return (drive < MaxAxes) ? currentBacklashSteps[drive] : 0; }
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	GCodeResult ConfigureCyclicCompensation(GCodeBuffer& gb, const StringRef& reply, bool& changed) THROWS(GCodeException);	// process M426
+	bool HasCyclicCompensation() const noexcept { return cyclicAxes.IsNonEmpty(); }
+	unsigned int GetMinimumCyclicSegments(const float startCoords[MaxAxes], const float endCoords[MaxAxes], size_t numAxes, float feedRatePerClock) const noexcept;
+#endif
 
 	inline AxesBitmap GetLinearAxes() const noexcept { return linearAxes; }
 	inline AxesBitmap GetRotationalAxes() const noexcept { return rotationalAxes; }
@@ -446,6 +471,9 @@ public:
 #if HAS_MASS_STORAGE || HAS_SBC_INTERFACE
 	bool WriteResumeSettings(FileStore *f) const noexcept;									// Write settings for resuming the print
 	bool WriteMoveParameters(FileStore *f) const noexcept;
+# if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	bool WriteCyclicCompensationParameters(FileStore *f) const noexcept;
+# endif
 #endif
 
 	unsigned int GetJerkPolicy() const noexcept { return jerkPolicy; }
@@ -785,6 +813,12 @@ private:
 	int32_t targetBacklashSteps[MaxAxes];					// how many backlash compensation microsteps we need for each axis
 	int32_t currentBacklashSteps[MaxAxes];					// how many backlash compensation microsteps have already been done for each axis
 	LogicalDrivesBitmap lastDirections;						// each bit is set if the corresponding axes motor last moved backwards
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	// Cyclic leadscrew and coupler pitch-error compensation (M426)
+	AxisCyclicComp cyclicComp[MaxAxes];
+	AxesBitmap cyclicAxes;									// axes with active non-zero cyclic leadscrew compensation
+#endif
 
 #if SUPPORT_NONLINEAR_EXTRUSION
 	NonlinearExtrusion nonlinearExtrusion[MaxExtruders];	// nonlinear extrusion coefficients
