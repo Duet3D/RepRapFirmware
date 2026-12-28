@@ -2966,6 +2966,17 @@ bool GCodes::DoStraightMove(GCodeBuffer& gb, bool isCoordinated) THROWS(GCodeExc
 						ms.totalSegments = minMeshSegments;
 					}
 				}
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+				if (simulationMode != SimulationMode::normal && (ms.raw.hasPositiveExtrusion || ms.raw.isCoordinated))
+				{
+					const unsigned int minCyclicSegments = move.GetMinimumCyclicSegments(ms.initialCoords, ms.raw.coords, numVisibleAxes, ms.raw.feedRate);
+					if (minCyclicSegments > ms.totalSegments)
+					{
+						ms.totalSegments = minCyclicSegments;
+					}
+				}
+#endif
 			}
 
 			// The step clock wraps around every ~45 minutes (a bit less on Duet 2) which causes issues if the move will take more than about half this time.
@@ -3431,6 +3442,12 @@ bool GCodes::DoArcMove(GCodeBuffer& gb, bool clockwise) THROWS(GCodeException)
 										MaxArcSegmentLength
 									);
 	ms.totalSegments = max<unsigned int>((unsigned int)((ms.arcRadius * totalArc)/arcSegmentLength + 0.8), 1u);
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	if (simulationMode != SimulationMode::normal)
+	{
+		ms.totalSegments = max<unsigned int>(ms.totalSegments, reprap.GetMove().GetMinimumCyclicSegments(ms.initialCoords, ms.raw.coords, numVisibleAxes, ms.raw.feedRate));
+	}
+#endif
 	ms.arcAngleIncrement = totalArc/ms.totalSegments;
 	if (clockwise)
 	{
@@ -3669,7 +3686,8 @@ void GCodes::NewSingleSegmentMoveAvailable(MovementState& ms) noexcept
 // then call this function to update SegmentsLeft safely in a multi-threaded environment
 void GCodes::NewSegmentableMoveAvailable(MovementState& ms) noexcept
 {
-	const Kinematics &_ecv_from kin = reprap.GetMove().GetKinematics();
+	const Move& move = reprap.GetMove();
+	const Kinematics &_ecv_from kin = move.GetKinematics();
 	const SegmentationType st = kin.GetSegmentationType();
 	if (st.useSegmentation)
 	{
@@ -3691,6 +3709,16 @@ void GCodes::NewSegmentableMoveAvailable(MovementState& ms) noexcept
 	{
 		ms.totalSegments = 1;
 	}
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	if (ms.raw.isCoordinated || ms.raw.hasPositiveExtrusion)
+	{
+		const unsigned int minCyclicSegments = move.GetMinimumCyclicSegments(ms.initialCoords, ms.raw.coords, numVisibleAxes, ms.raw.feedRate);
+		if (minCyclicSegments > ms.totalSegments)
+		{
+			ms.totalSegments = minCyclicSegments;
+		}
+	}
+#endif
 	ms.segmentsLeftToStartAt = ms.totalSegments;
 	NewMoveAvailable(ms);
 }
@@ -5451,12 +5479,17 @@ GCodeResult GCodes::WriteConfigOverrideFile(GCodeBuffer& gb, const StringRef& re
 # if SUPPORT_COORDINATE_ROTATION
 	// P68 will include G68 coordinate rotation for the first movement system
 	bool p68 = false;
-#endif
+# endif
+
+# if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	// P426 will include M426 cyclic leadscrew compensation parameters
+	bool p426 = false;
+# endif
 
 	if (gb.Seen('P'))
 	{
-		uint32_t pVals[3];
-		size_t pCount = 3;
+		uint32_t pVals[4];
+		size_t pCount = 4;
 		gb.GetUnsignedArray(pVals, pCount, false);
 		for (size_t i = 0; i < pCount; i++)
 		{
@@ -5474,7 +5507,13 @@ GCodeResult GCodes::WriteConfigOverrideFile(GCodeBuffer& gb, const StringRef& re
 			case 68:
 				p68 = true;
 				break;
-#endif
+# endif
+
+# if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+			case 426:
+				p426 = true;
+				break;
+# endif
 			default:
 				break;					// other values are ignored without warning
 			}
@@ -5484,6 +5523,12 @@ GCodeResult GCodes::WriteConfigOverrideFile(GCodeBuffer& gb, const StringRef& re
 	{
 		ok = reprap.GetMove().WriteMoveParameters(f);
 	}
+# if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	if (ok && p426)
+	{
+		ok = reprap.GetMove().WriteCyclicCompensationParameters(f);
+	}
+# endif
 	if (ok)
 	{
 		ok = platform.WritePlatformParameters(f, p31);

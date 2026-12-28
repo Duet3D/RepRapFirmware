@@ -54,6 +54,14 @@ void Move::AxisTransform(float xyzPoint[MaxAxes], const Tool *_ecv_null tool) co
 			}
 		}
 	}
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	// Subtract measured periodic screw/coupler pitch error after skew so theta reflects actual nut travel along each screw
+	(cyclicAxes & AxesBitmap::MakeLowestNBits(numVisibleAxes)).Iterate([this, xyzPoint](unsigned int axis, unsigned int) noexcept -> void
+		{
+			xyzPoint[axis] -= cyclicComp[axis].Eval(xyzPoint[axis]);
+		});
+#endif
 }
 
 // Invert the Axis transform AFTER the bed transform
@@ -61,6 +69,18 @@ void Move::InverseAxisTransform(float xyzPoint[MaxAxes], const Tool *_ecv_null t
 {
 	// Identify the lowest Y axis
 	const size_t numVisibleAxes = reprap.GetGCodes().GetVisibleAxes();
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+	// Invert cyclic compensation before inverse skew: (Cyclic o Skew)^-1 = Skew^-1 o Cyclic^-1
+	(cyclicAxes & AxesBitmap::MakeLowestNBits(numVisibleAxes)).Iterate([this, xyzPoint](unsigned int axis, unsigned int) noexcept -> void
+		{
+			const float v = xyzPoint[axis];
+			float u = v + cyclicComp[axis].Eval(v);
+			u = v + cyclicComp[axis].Eval(u);
+			xyzPoint[axis] = v + cyclicComp[axis].Eval(u);
+		});
+#endif
+
 	const AxesBitmap yAxes = Tool::GetYAxes(tool);
 	const size_t lowestYAxis = yAxes.LowestSetBit();
 	if (lowestYAxis < numVisibleAxes)
@@ -316,6 +336,70 @@ void Move::SetXYCompensation(bool xyCompensation)
 	compensateXY = xyCompensation;
 	reprap.MoveUpdated();
 }
+
+#if SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+
+float AxisCyclicComp::Eval(float machinePos) const noexcept
+{
+	if (recipLead == 0.0)
+	{
+		return 0.0;
+	}
+	const float turns = machinePos * recipLead;
+	const float frac = turns - floorf(turns);
+	const float theta = TwoPi * frac;
+	const float ct = cosf(theta);
+	const float st = sinf(theta);
+	float err = (i1 * ct) + (q1 * st);
+	if (i2 != 0.0 || q2 != 0.0)
+	{
+		const float c2t = (ct * ct) - (st * st);
+		const float s2t = 2.0 * ct * st;
+		err += (i2 * c2t) + (q2 * s2t);
+	}
+	return err;
+}
+
+// Return the minimum number of segments needed for cyclic leadscrew compensation on a move between startCoords and endCoords
+unsigned int Move::GetMinimumCyclicSegments(const float startCoords[MaxAxes], const float endCoords[MaxAxes], size_t numAxes, float feedRatePerClock) const noexcept
+{
+	const AxesBitmap active = cyclicAxes & AxesBitmap::MakeLowestNBits(numAxes);
+	if (active.IsEmpty())
+	{
+		return 1;
+	}
+
+	float maxPeriods = 0.0;
+	active.Iterate([this, startCoords, endCoords, &maxPeriods](unsigned int axis, unsigned int) noexcept -> void
+					{
+						const float periods = fabsf(endCoords[axis] - startCoords[axis]) * cyclicComp[axis].recipLead;
+						if (periods > maxPeriods)
+						{
+							maxPeriods = periods;
+						}
+					});
+	if (maxPeriods <= 0.0)
+	{
+		return 1;
+	}
+
+	float totalDistSq = 0.0;
+	for (size_t axis = 0; axis < numAxes; ++axis)
+	{
+		totalDistSq += fsquare(endCoords[axis] - startCoords[axis]);
+	}
+	const float speedMmPerSec = feedRatePerClock * (float)StepClockRate;
+	if (speedMmPerSec <= 0.0)
+	{
+		return 1;
+	}
+	const float moveTimeSec = fastSqrtf(totalDistSq) / speedMmPerSec;
+	const float desiredSegments = maxPeriods * (float)SegmentsPerCyclicPeriod;
+	const float maxRateSegments = moveTimeSec * MaxCyclicSegmentsPerSec;
+	return (unsigned int)max<long>(1, lrintf(min<float>(desiredSegments, maxRateSegments)));
+}
+
+#endif
 
 // Calibrate or set the bed equation after probing, returning true if an error occurred
 // sParam is the value of the S parameter in the G30 command that provoked this call.

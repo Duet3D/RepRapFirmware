@@ -50,6 +50,10 @@ constexpr size_t NumAuxChannels = NumSerialChannels - FirstAuxChannel;
 # define SUPPORT_COORDINATE_ROTATION	1
 #endif
 
+#ifndef SUPPORT_CYCLIC_LEADSCREW_COMPENSATION
+# define SUPPORT_CYCLIC_LEADSCREW_COMPENSATION	1
+#endif
+
 #ifndef SUPPORT_LASER
 # define SUPPORT_LASER			0
 #endif
