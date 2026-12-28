@@ -2032,9 +2032,9 @@ void GCodes::RunStateMachine(GCodeBuffer& gb, const StringRef& reply) noexcept
 	case GCodeState::processingEvent:
 		if (pauseState != PauseState::resuming)						// if we are resuming, wait for the resume to complete
 		{
-			if (pauseState != PauseState::notPaused)
+			if (!IsReallyPrinting())
 			{
-				gb.SetState(GCodeState::finishedProcessingEvent);	// already paused or pausing
+				gb.SetState(GCodeState::finishedProcessingEvent);	// already paused or pausing, or the job has ended
 			}
 			else
 			{

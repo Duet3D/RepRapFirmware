@@ -1362,7 +1362,7 @@ bool GCodes::HandleMcode(GCodeBuffer& gb, const StringRef& reply) THROWS(GCodeEx
 					reply.copy("Printing is already paused!");
 					result = GCodeResult::error;
 				}
-				else if (!reprap.GetPrintMonitor().IsPrinting())
+				else if (!IsReallyPrinting())
 				{
 					reply.copy("Cannot pause print, because no file is being printed!");
 					result = GCodeResult::error;
