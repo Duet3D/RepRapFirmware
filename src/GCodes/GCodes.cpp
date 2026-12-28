@@ -269,6 +269,7 @@ void GCodes::Reset() noexcept
 	lastDuration = 0;
 
 	pauseState = PauseState::notPaused;
+	jobFinished = false;
 #if SUPPORT_ASYNC_MOVES
 	pausedMovementSystemNumber = 0;
 #endif
@@ -1270,7 +1271,7 @@ bool GCodes::YieldToWaitingPause(GCodeBuffer& gb) noexcept
 	return false;
 }
 
-// Return true if we are printing from SD card and not pausing, paused or resuming
+// Return true if we are printing from SD card and not pausing, paused, resuming or running stop.g
 // Called by the filament monitor code to see whether we need to activate the filament monitors, and from other places
 // TODO make this independent of PrintMonitor
 bool GCodes::IsReallyPrinting() const noexcept
@@ -1282,7 +1283,7 @@ bool GCodes::IsReallyPrinting() const noexcept
 	}
 #endif
 
-	return reprap.GetPrintMonitor().IsPrinting() && pauseState == PauseState::notPaused;
+	return reprap.GetPrintMonitor().IsPrinting() && pauseState == PauseState::notPaused && !jobFinished;
 }
 
 bool GCodes::IsReallyPrintingOrResuming() const noexcept
@@ -4001,6 +4002,7 @@ void GCodes::StartPrinting(bool fromStart) noexcept
 
 	FileGCode()->StartNewFile();
 
+	jobFinished = false;
 	reprap.GetPrintMonitor().StartedPrint();
 	platform.MessageF(LogWarn,
 						(IsSimulating()) ? "Started simulating printing file %s\n" : "Started printing file %s\n",
@@ -5040,6 +5042,7 @@ void GCodes::StopPrint(GCodeBuffer *_ecv_null gbp, StopPrintReason reason) noexc
 		if (reason == StopPrintReason::normalCompletion)
 		{
 			platform.DeleteSysFile(RESUME_AFTER_POWER_FAIL_G);
+			jobFinished = true;										// a pause accepted from now on would suspend stop.g while it holds the movement locks
 			if (FileGCode()->GetState() == GCodeState::normal)		// this should always be the case
 			{
 				const GCodeState newState = FileGCode()->IsExecuting() ? GCodeState::stoppingFromCode : GCodeState::stopping;

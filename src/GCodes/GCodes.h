@@ -668,6 +668,7 @@ private:
 	const char *_ecv_array null deferredPauseCommandPending;
 	const GCodeBuffer *_ecv_null pauseChannelWaiting;	// the channel other than the job file whose M25 is waiting for the movement locks
 	PauseState pauseState;						// whether the machine is running normally or is pausing, paused or resuming
+	bool jobFinished;							// true from the end of a job until the next one starts, the print monitor still reports it as printing while stop.g runs
 	bool runningConfigFile;						// We are running config.g during the startup process
 	bool doingToolChange;						// We are running tool change macros
 
